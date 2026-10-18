@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="張孟奥（Chou MengAo）：伝統木造の仕口を研究する京都工芸繊維大学の大学院生。Rothoblaas 日本のテクニカルセールス。">
+<title>張孟奥 Chou MengAo</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Old+Mincho:wght@500;700&family=Zen+Kaku+Gothic+New:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0}
+img{max-width:100%}
+/* Layout: one narrow reading column; a hero with name + dovetail joint drawing, then sections as label | content rows */
+:root{
+  --bg:#EDEFEB; --surface:#F7F8F5; --ink:#1E2420; --muted:#5D665F; --line:#C9CEC6;
+  --ai:#2C4A6A; --wood:#A87A45;
+  --display:"Zen Old Mincho","Hiragino Mincho ProN","Yu Mincho",serif;
+  --body:"Zen Kaku Gothic New","Hiragino Sans","Yu Gothic",system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#131714; --surface:#1B201C; --ink:#E5E8E2; --muted:#9AA39B; --line:#323A33;
+  --ai:#8EAED1; --wood:#C99B63; color-scheme:dark }}
+:root[data-theme="dark"]{
+  --bg:#131714; --surface:#1B201C; --ink:#E5E8E2; --muted:#9AA39B; --line:#323A33;
+  --ai:#8EAED1; --wood:#C99B63; color-scheme:dark }
+
+body{background:var(--bg);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.75;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:760px;margin:0 auto;padding-block:40px 64px;display:flex;flex-direction:column;gap:48px}
+a{color:var(--ai);text-underline-offset:3px}
+a:focus-visible,button:focus-visible{outline:2px solid var(--ai);outline-offset:2px}
+
+.top{display:flex;justify-content:flex-end}
+.lang{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden}
+.lang button{font:500 13px var(--body);background:none;border:0;color:var(--muted);padding:6px 14px;cursor:pointer}
+.lang button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+
+.hero{display:grid;grid-template-columns:1fr auto;gap:24px;align-items:end;border-bottom:1px solid var(--line);padding-bottom:32px}
+.hero > div{min-width:0}
+.name{font-family:var(--display);font-weight:700;font-size:clamp(40px,9vw,64px);line-height:1.1;letter-spacing:.04em;margin:0;text-wrap:balance}
+.roman{font-family:var(--mono);font-size:14px;letter-spacing:.18em;color:var(--muted);margin:8px 0 20px;text-transform:uppercase}
+.tagline{font-size:17px;margin:0;max-width:34em;text-wrap:pretty}
+.joint{width:132px;height:auto;color:var(--wood)}
+.joint figcaption{font-family:var(--mono);font-size:11px;color:var(--muted);text-align:center;letter-spacing:.06em}
+.joint-fig{margin:0;display:flex;flex-direction:column;gap:6px}
+
+.links{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:20px;font-size:14px}
+.links span{color:var(--muted)}
+.copy{font:inherit;font-size:12px;border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:4px;padding:1px 8px;margin-left:6px;cursor:pointer}
+
+section{display:grid;grid-template-columns:150px 1fr;gap:24px}
+section > *{min-width:0}
+h2{font-family:var(--display);font-weight:500;font-size:16px;letter-spacing:.12em;margin:0;color:var(--ai);padding-top:2px}
+.items{display:flex;flex-direction:column;gap:24px}
+.item h3{font-size:16px;font-weight:700;margin:0;line-height:1.5}
+.when{font-family:var(--mono);font-size:12.5px;color:var(--muted);letter-spacing:.04em;font-variant-numeric:tabular-nums}
+.org{color:var(--muted);font-size:14px;margin:2px 0 0}
+.item p{margin:6px 0 0}
+ul{margin:8px 0 0;padding-left:1.1em}
+li{margin:2px 0}
+.result{margin-top:10px;padding:10px 14px;background:var(--surface);border-left:3px solid var(--wood);font-size:14px}
+
+.focus{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:18px 20px}
+.focus .k{font-family:var(--mono);font-size:11px;letter-spacing:.14em;color:var(--wood);text-transform:uppercase}
+.focus p{margin:6px 0 0}
+
+.lang-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px}
+.lang-grid div{border-top:1px solid var(--line);padding-top:8px}
+.lang-grid b{display:block;font-weight:700}
+.lang-grid span{color:var(--muted);font-size:14px}
+
+footer{font-size:12px;color:var(--muted);border-top:1px solid var(--line);padding-top:16px}
+
+[lang-ja],[lang-en]{}
+html[data-lang="en"] .ja{display:none}
+html:not([data-lang="en"]) .en{display:none}
+
+@media (max-width:620px){
+  .hero{grid-template-columns:1fr}
+  .joint-fig{display:none}
+  section{grid-template-columns:1fr;gap:12px}
+  .lang-grid{grid-template-columns:1fr}
+}
+@media (prefers-reduced-motion:no-preference){
+  .joint path.peg{transition:transform .6s ease}
+  .joint-fig:hover path.peg{transform:translateY(-6px)}
+}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <div class="top">
+    <div class="lang" role="group" aria-label="Language">
+      <button id="btn-ja" type="button" aria-pressed="true" data-l="ja">日本語</button>
+      <button id="btn-en" type="button" aria-pressed="false" data-l="en">English</button>
+    </div>
+  </div>
+
+  <header class="hero">
+    <div>
+      <h1 class="name">張 孟奥</h1>
+      <p class="roman">Chou MengAo</p>
+      <p class="tagline ja">伝統木造の仕口を研究する建築学の大学院生。木構造建材メーカーのテクニカルセールスとして、日本・イタリア・中国をつなぐ仕事もしています。</p>
+      <p class="tagline en">Architecture graduate student researching traditional Japanese timber joints, and a technical salesperson for an Italian timber construction manufacturer, working between Japan, Italy and China.</p>
+      <div class="links">
+        <span>京都 / Kyoto</span>
+        <span>sincerely9991@gmail.com<button class="copy" id="copy-mail" type="button">Copy</button></span>
+        <a href="https://github.com/sincerely9991-netizen" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+    <figure class="joint-fig" aria-hidden="true">
+      <svg class="joint" viewBox="0 0 140 150" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+        <!-- 腰掛蟻継: receiving beam with dovetail socket, and the dovetail tenon above -->
+        <path d="M10 92 H130 V140 H10 Z" fill="var(--surface)"/>
+        <path d="M52 92 L44 70 H96 L88 92" fill="var(--bg)"/>
+        <path class="peg" d="M44 62 L52 40 H88 L96 62 Z M52 40 V8 H88 V40" fill="var(--surface)"/>
+        <path d="M10 104 H130" stroke-width="1" opacity=".5"/>
+      </svg>
+      <figcaption>腰掛蟻継</figcaption>
+    </figure>
+  </header>
+
+  <section>
+    <h2><span class="ja">研究</span><span class="en">Research</span></h2>
+    <div class="items">
+      <div class="focus">
+        <div class="k">Master's thesis · working title</div>
+        <p class="ja">修理工事報告書に基づく伝統木造仕口の形式・変遷と損傷・修理</p>
+        <p class="en">Form, change and repair of traditional Japanese timber joints, based on restoration reports of cultural properties</p>
+      </div>
+      <div class="item">
+        <div class="when">2024.09 – 2027.03</div>
+        <h3 class="ja">京都工芸繊維大学大学院 建築学専攻 博士前期課程</h3>
+        <h3 class="en">Master of Architecture, Kyoto Institute of Technology</h3>
+        <p class="org ja">木造構法研究室 · 2027年3月修了見込み</p>
+        <p class="org en">Laboratory of Timber Construction Methods · expected March 2027</p>
+      </div>
+      <div class="item">
+        <div class="when">2017.09 – 2021.07</div>
+        <h3 class="ja">山東科技大学 土木工学 建築構造専攻（学士）</h3>
+        <h3 class="en">B.Eng. in Civil Engineering, Shandong University of Science and Technology</h3>
+        <p class="org ja">中国・青島 · 在学中 JASSO 奨学金受給</p>
+        <p class="org en">Qingdao, China · JASSO Scholarship recipient</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="ja">仕事</span><span class="en">Work</span></h2>
+    <div class="items">
+      <div class="item">
+        <div class="when">2025.10 – <span class="ja">現在</span><span class="en">present</span></div>
+        <h3>Technical Salesman · Rothoblaas Japan</h3>
+        <p class="org ja">Rotho Blaas Srl（イタリアの木構造建材メーカー、製品8,000点以上）· 在学中の短時間勤務</p>
+        <p class="org en">Rotho Blaas Srl, Italian timber construction manufacturer with 8,000+ products · part-time</p>
+        <ul class="ja">
+          <li>墜落防止システム、接合金物・構造用ビス、メンブレン、Mafell 木工機械を担当</li>
+          <li>ゼネコン、設計事務所、プレカット工場、商社への技術提案と見積</li>
+          <li>約30件の案件を引合いから納品・入金まで並行管理</li>
+          <li>イタリア本社の技術・品質・物流部門と英語で調整</li>
+        </ul>
+        <ul class="en">
+          <li>Fall protection, timber connectors and screws, membranes, Mafell machines</li>
+          <li>Proposals and quotations for contractors, designers, precut factories and traders</li>
+          <li>About 30 active cases from inquiry to delivery and payment</li>
+          <li>Coordination in English with HQ technical, quality and logistics teams</li>
+        </ul>
+        <div class="result ja">約1,000万円規模の案件を2件受注（木造接合金物・墜落防止 各1件）、ほか小規模案件数十件</div>
+        <div class="result en">Closed two projects of about JPY 10 million each (timber connectors, fall protection), plus dozens of smaller cases</div>
+      </div>
+      <div class="item">
+        <div class="when">2024.01 – 2024.03</div>
+        <h3 class="ja">研究補助 · 京都府立大学</h3>
+        <h3 class="en">Research Assistant · Kyoto Prefectural University</h3>
+        <p class="ja">京町家の土壁・木材の圧縮試験（科研費研究）</p>
+        <p class="en">Compression tests on machiya earthen walls and timber (JSPS-funded)</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="ja">活動</span><span class="en">Projects</span></h2>
+    <div class="items">
+      <div class="item">
+        <div class="when">2024.02 – 2024.09</div>
+        <h3 class="ja">能登半島地震 被害調査</h3>
+        <h3 class="en">Noto Peninsula Earthquake Survey</h3>
+        <p class="ja">大学合同調査で、木造住宅の被害を現地で調査・記録。</p>
+        <p class="en">Joint university field survey recording damage to timber houses.</p>
+      </div>
+      <div class="item">
+        <div class="when">2024 – 2025</div>
+        <h3 class="ja">京町家の土壁試験・3Dスキャン</h3>
+        <h3 class="en">Kyoto Machiya Research</h3>
+        <p class="ja">土壁の圧縮試験（ゼミ発表）、町家と庭園の点群処理とモデル化。</p>
+        <p class="en">Earthen wall compression tests, and 3D scanning and point cloud modelling of machiya and gardens.</p>
+      </div>
+      <div class="item">
+        <div class="when">2024 – <span class="ja">現在</span><span class="en">present</span></div>
+        <h3 class="ja">小紅書 旅行インフルエンサー（フォロワー1万人以上）</h3>
+        <h3 class="en">Travel creator on Xiaohongshu (10,000+ followers)</h3>
+        <p class="ja">京都の建築と文化を中国語で発信。行程作成、案内、通訳も。</p>
+        <p class="en">Kyoto architecture and culture for Chinese readers, plus itineraries, guiding and interpreting.</p>
+      </div>
+      <div class="item">
+        <div class="when">2024 – 2025</div>
+        <h3 class="ja">ボランティア</h3>
+        <h3 class="en">Volunteer</h3>
+        <p class="ja">京都市国際交流協会、大阪・関西万博 パビリオン</p>
+        <p class="en">Kyoto City International Foundation; Expo 2025 Osaka pavilion</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="ja">語学</span><span class="en">Languages</span></h2>
+    <div class="lang-grid">
+      <div><b class="ja">中国語</b><b class="en">Chinese</b><span class="ja">母語</span><span class="en">Native</span></div>
+      <div><b class="ja">日本語</b><b class="en">Japanese</b><span>JLPT N1</span></div>
+      <div><b class="ja">英語</b><b class="en">English</b><span>TOEIC 780</span></div>
+      <div><b class="ja">韓国語</b><b class="en">Korean</b><span class="ja">初級</span><span class="en">Basic</span></div>
+    </div>
+  </section>
+
+  <footer>© 2026 Chou MengAo · Kyoto</footer>
+</div>
+
+<script>
+(function(){
+  var root=document.documentElement;
+  function set(l){
+    root.setAttribute('data-lang',l);
+    root.lang=l==='en'?'en':'ja';
+    document.querySelectorAll('.lang button').forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.l===l))});
+    try{localStorage.setItem('lang',l)}catch(e){}
+  }
+  var saved=null;try{saved=localStorage.getItem('lang')}catch(e){}
+  set(location.hash==='#en'?'en':(saved||'ja'));
+  document.querySelectorAll('.lang button').forEach(function(b){b.addEventListener('click',function(){set(b.dataset.l)})});
+  var btn=document.getElementById('copy-mail');
+  btn.addEventListener('click',function(){
+    var t='sincerely9991@gmail.com';
+    var done=function(){btn.textContent='Copied';setTimeout(function(){btn.textContent='Copy'},1500)};
+    try{navigator.clipboard.writeText(t).then(done,function(){})}catch(e){}
+  });
+})();
+</script>
+
+</body>
+</html>
