@@ -33,7 +33,7 @@ steps['金鑰：錯的會說明，對的會選好模型'] = async (p) => {
   assert.match(await p.textContent('#key-say'), /金鑰不對/);
   await key(p);
   await p.waitForSelector('#key-say .good');
-  assert.match(await p.textContent('#key-say'), /gemini-3\.8-flash.*gemini-3\.5-flash-lite/);
+  assert.match(await p.textContent('#key-say'), /gemini-helium.*gemini-3\.5-flash-lite/);
 };
 steps['貼 YouTube 連結：先出原文，再補中文和級別'] = async (p, seen) => {
   await ready(p);
@@ -47,7 +47,8 @@ steps['貼 YouTube 連結：先出原文，再補中文和級別'] = async (p, s
   assert.match(await p.textContent('.picks'), /earthquakesB2|bridgesB2/);
   const part = seen[0].body.contents[0].parts[0];
   assert.equal(part.fileData.fileUri, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
-  assert.equal(part.mediaProcessing, 'AGENTIC', '先讀現成的逐字稿，不從頭聽');
+  assert.deepEqual(part.videoMetadata, { contentLayers: ['TRANSCRIPT'] }, '只讀逐字稿，不聽聲音');
+  assert.equal(seen[0].model, 'gemini-helium');
   assert.match(seen[1].text, /Traditional Chinese \(Taiwan wording\)/);
   assert.equal(seen.length, 2);
   await p.reload();
@@ -456,13 +457,13 @@ steps['免費次數用完：自動換模型；全用完會說明'] = async (p, s
   await ready(p);
   await addYT(p);
   await p.waitForSelector('.line');
-  assert.deepEqual(seen.slice(0, 2).map((c) => c.model), ['gemini-3.5-flash-lite', 'gemini-3.8-flash']);
+  assert.deepEqual(seen.slice(0, 2).map((c) => c.model), ['gemini-helium', 'gemini-3.5-flash-lite']);
   await go(p, '#/s/fix-yt');
   await p.click('.tk:text-is("tall")');
   await p.waitForSelector('#sheet .warn');
   assert.match(await p.textContent('#sheet'), /今天的免費次數用完了/);
 };
-steps['免費次數用完：自動換模型；全用完會說明'].answer = ({ model, text }) => (model === 'gemini-3.5-flash-lite' || /tapped/.test(text) ? { status: 429, json: { error: { code: 429, message: 'quota', details: [{ violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }] }] } } } : null);
+steps['免費次數用完：自動換模型；全用完會說明'].answer = ({ model, text }) => (model === 'gemini-helium' || /tapped/.test(text) ? { status: 429, json: { error: { code: 429, message: 'quota', details: [{ violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }] }] } } } : null);
 steps['不認得的選項：拿掉再試一次'] = async (p, seen) => {
   await ready(p);
   await addYT(p);
@@ -477,27 +478,68 @@ steps['寫到一半斷掉：留下寫好的，從斷掉的地方接著寫'] = as
   assert.deepEqual(await p.locator('.x').allTextContents(), ['Hello there friend.', 'Second line here.', 'Third line here.', 'Last line here.']);
   assert.match(seen[1].text, /from 00:04 to/);
 };
-steps['舊的模型不會讀逐字稿：自動改成從頭聽'] = async (p, seen) => {
+steps['有的模型不會讀逐字稿：換到會的那個，並且記住'] = async (p, seen) => {
+  await ready(p);
+  await addYT(p);
+  await p.waitForSelector('.zh >> nth=2');
+  const used = () => seen.filter((c) => /Write out/.test(c.text)).map((c) => [c.model, (c.body.contents[0].parts[0].videoMetadata.contentLayers || []).join()]);
+  assert.deepEqual([...new Set(used().map((u) => u[0]))], ['gemini-helium', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen']);
+  assert.ok(used().every((u) => u[1] === 'TRANSCRIPT'), '只讀逐字稿，不聽聲音');
+  const n = used().length;
+  await go(p, '#/');
+  await addYT(p, 'https://youtu.be/aaaaaaaaaaa');
+  await p.waitForSelector('.zh >> nth=2');
+  assert.deepEqual(used().slice(n), [['gemini-4-hydrogen', 'TRANSCRIPT']], '第二部直接用上次成功的');
+};
+steps['有的模型不會讀逐字稿：換到會的那個，並且記住'].answer = ({ text, model }) => (/Write out/.test(text) && model !== 'gemini-4-hydrogen' ? { status: 400, json: { error: { code: 400, message: 'content_layers is not supported' } } } : null);
+steps['長影片寫到一半被說太快：等一下，用同一種方法繼續'] = async (p, seen) => {
+  await ready(p);
+  await p.evaluate(() => import('./lib/player.js').then((m) => m.loadYT()).then(() => (window.__yt.dur = 1500)));
+  await addYT(p);
+  await p.waitForFunction(() => /3 秒後自動繼續/.test(document.querySelector('#more')?.textContent));
+  await p.waitForSelector('.line >> nth=8');
+  const used = seen.filter((c) => /Write out/.test(c.text)).map((c) => c.model + ' ' + c.body.contents[0].parts[0].videoMetadata.contentLayers);
+  assert.deepEqual([...new Set(used)], ['gemini-helium TRANSCRIPT']);
+  assert.equal(used.length, 4);
+};
+{
+  let hit = 0;
+  steps['長影片寫到一半被說太快：等一下，用同一種方法繼續'].answer = ({ text }) => (/Write out.*from 10:00/.test(text) && !hit++ ? { status: 429, json: { error: { code: 429, message: 'slow down', details: [{ quotaId: 'PerMinute' }, { retryDelay: '1s' }] } } } : null);
+}
+steps['都不會讀逐字稿：改成只聽聲音，原因看得到、能複製'] = async (p, seen, ctx) => {
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await ready(p);
+  await addYT(p);
+  await p.waitForFunction(() => /改成聽聲音/.test(document.querySelector('#state')?.textContent));
+  await p.click('#state .why summary');
+  assert.match(await p.textContent('#state .why'), /讀逐字稿（gemini-helium，\d+ 秒）：gemini-helium：400 content_layers is not supported/);
+  await p.click('[data-do=copyWhy]');
+  assert.match(await p.evaluate(() => navigator.clipboard.readText()), /youtu\.be\/dQw4w9WgXcQ.*1\. 讀逐字稿/s);
+  await p.waitForTimeout(1200);
+  assert.ok(await p.evaluate(() => document.querySelector('#state .why').open), '打開後不會自己關起來');
+};
+steps['都不會讀逐字稿：改成只聽聲音，原因看得到、能複製'].answer = ({ text, body }) => (!/Write out/.test(text) ? null : body.contents[0].parts[0].videoMetadata.contentLayers?.[0] === 'TRANSCRIPT' ? { status: 400, json: { error: { code: 400, message: 'content_layers is not supported' } } } : 'hang');
+steps['沒有逐字稿的影片：AI 說沒有，就不亂編'] = async (p, seen) => {
   await ready(p);
   await addYT(p);
   await p.waitForSelector('.line >> nth=2');
-  const plans = seen.filter((c) => /Write out/.test(c.text)).map((c) => c.body.contents[0].parts[0]);
-  assert.ok(plans[0].mediaProcessing && !plans.at(-1).mediaProcessing);
-  assert.equal(plans.at(-1).videoMetadata.startOffset, '0s');
+  const last = seen.filter((c) => /Write out/.test(c.text)).pop();
+  assert.equal(last.body.contents[0].parts[0].videoMetadata.contentLayers[0], 'AUDIO');
 };
-steps['舊的模型不會讀逐字稿：自動改成從頭聽'].answer = ({ body }) => (body.contents[0].parts[0].mediaProcessing ? { status: 400, json: { error: { code: 400, message: 'Unsupported media_processing' } } } : null);
-steps['一直沒回應：60 秒就換方法，會顯示幾秒，不會一直轉'] = async (p, seen) => {
+steps['沒有逐字稿的影片：AI 說沒有，就不亂編'].answer = ({ body, text }) => (/Write out/.test(text) && body.contents[0].parts[0].videoMetadata.contentLayers?.[0] === 'TRANSCRIPT' ? { contentType: 'text/event-stream', body: sse('NONE') } : null);
+steps['一直沒回應：45 秒就換方法，會顯示幾秒，不會一直轉'] = async (p, seen) => {
   await p.clock.install();
   await p.reload();
   await ready(p);
-  await p.route('**/*:streamGenerateContent*', (r) => (/AGENTIC/.test(r.request().postData()) ? new Promise(() => {}) : r.fallback()));
+  await p.route('**/*:streamGenerateContent*', (r) => (/TRANSCRIPT/.test(r.request().postData()) ? new Promise(() => {}) : r.fallback()));
   await addYT(p);
   await p.waitForSelector('#state .load');
   await p.clock.fastForward(12000);
-  await p.waitForFunction(() => /正在拿逐字稿.*1[23] 秒/.test(document.querySelector('#state').textContent));
-  await p.clock.fastForward(50000);
-  await p.waitForTimeout(200);
-  await p.clock.fastForward(61000);
+  await p.waitForFunction(() => /正在讀逐字稿.*1[23] 秒/.test(document.querySelector('#state').textContent));
+  for (let i = 0; i < 4; i++) {
+    await p.clock.fastForward(46000);
+    await p.waitForTimeout(150);
+  }
   await p.clock.runFor(400);
   await p.waitForFunction(() => document.querySelectorAll('.line').length === 3);
 };
@@ -509,7 +551,7 @@ steps['問得太密：說清楚，等一下自動繼續'] = async (p) => {
 };
 {
   let n = 0;
-  steps['問得太密：說清楚，等一下自動繼續'].answer = ({ text }) => (/Write out/.test(text) && n++ < 4 ? { status: 429, json: { error: { code: 429, message: 'slow down', details: [{ quotaId: 'PerMinute' }, { retryDelay: '1s' }] } } } : null);
+  steps['問得太密：說清楚，等一下自動繼續'].answer = ({ text }) => (/Write out/.test(text) && n++ < 7 ? { status: 429, json: { error: { code: 429, message: 'slow down', details: [{ quotaId: 'PerMinute' }, { retryDelay: '1s' }] } } } : null);
 }
 steps['字的大小：小、中、大，會記住'] = async (p) => {
   await go(p, '#/s/demo-en');

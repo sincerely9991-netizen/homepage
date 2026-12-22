@@ -45,12 +45,13 @@ async function install(page, over = {}) {
     const url = q.url();
     const key = q.headers()['x-goog-api-key'];
     if (key === 'bad') return r.fulfill({ status: 400, headers: cors, json: { error: { code: 400, message: 'API key not valid. Please pass a valid API key.', details: [{ reason: 'API_KEY_INVALID' }] } } });
-    if (/\/models\?/.test(url)) return r.fulfill({ headers: cors, json: { models: ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'].map((n) => ({ name: 'models/' + n, supportedGenerationMethods: ['generateContent'] })) } });
+    if (/\/models\?/.test(url)) return r.fulfill({ headers: cors, json: { models: ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-helium', 'gemini-4-hydrogen', 'gemini-4-carbon'].map((n) => ({ name: 'models/' + n, supportedGenerationMethods: ['generateContent'] })) } });
     const body = q.postDataJSON();
     const text = body.contents[0].parts.map((p) => p.text || '').join('');
     const call = { model: url.match(/models\/([^:]+)/)[1], body, text };
     seen.push(call);
     const custom = over.answer?.(call, seen);
+    if (custom === 'hang') return; // 一直不回
     if (custom) return r.fulfill({ headers: cors, ...custom });
     let out = '';
     if (/Write out what is said in this video/.test(text)) {

@@ -1,15 +1,15 @@
 // 單字怪獸：所有畫面和按鈕。算法在 lib/ 裡，這裡只管「看到什麼、按了會怎樣」。
-import * as srs from './lib/srs.js?v=261222122037';
-import * as T from './lib/text.js?v=261222122037';
-import * as store from './lib/store.js?v=261222122037';
-import * as ai from './lib/ai.js?v=261222122037';
-import { Player, speak } from './lib/player.js?v=261222122037';
-import { drawCurve, week, weekHTML, md } from './lib/charts.js?v=261222122037';
-import { poolOf, make, shuffle, rounds, glueBack } from './lib/quiz.js?v=261222122037';
-import { monster, icon } from './lib/monster.js?v=261222122037';
-import { mountScene } from './lib/scene.js?v=261222122037';
-import { samples } from './lib/samples.js?v=261222122037';
-import { openPdf, pageText, pageImage, shrink, base64 } from './lib/files.js?v=261222122037';
+import * as srs from './lib/srs.js?v=261222124309';
+import * as T from './lib/text.js?v=261222124309';
+import * as store from './lib/store.js?v=261222124309';
+import * as ai from './lib/ai.js?v=261222124309';
+import { Player, speak } from './lib/player.js?v=261222124309';
+import { drawCurve, week, weekHTML, md } from './lib/charts.js?v=261222124309';
+import { poolOf, make, shuffle, rounds, glueBack } from './lib/quiz.js?v=261222124309';
+import { monster, icon } from './lib/monster.js?v=261222124309';
+import { mountScene } from './lib/scene.js?v=261222124309';
+import { samples } from './lib/samples.js?v=261222124309';
+import { openPdf, pageText, pageImage, shrink, base64 } from './lib/files.js?v=261222124309';
 
 const $ = (q, el = document) => el.querySelector(q);
 const $$ = (q, el = document) => [...el.querySelectorAll(q)];
@@ -431,7 +431,7 @@ const cleanWords = (list, x, lang) =>
 
 /** 失敗時記下原因；如果只是太密，過一會兒自己再來，最多三次 */
 function fail(id, e, tell, tries = 0) {
-  const j = { err: ai.explain(e), code: e.code, said: e.detail, tries };
+  const j = { err: ai.explain(e), code: e.code, said: e.detail, log: e.log, tries };
   jobs.set(id, j);
   if (e.code === 'rate' && tries < 3) {
     j.err = `Google 說問得太快了，${e.retry || 30} 秒後自動繼續。`;
@@ -442,6 +442,7 @@ function fail(id, e, tell, tries = 0) {
     }, (e.retry || 30) * 1000);
   }
 }
+let fresh = Promise.resolve(); // 模型清單更新好了沒
 const idle = (id) => !jobs.has(id) || jobs.get(id).again; // 沒在做、也沒卡住，可以開始
 
 /** 第一步：影片寫逐字稿、圖片認字 */
@@ -454,8 +455,9 @@ async function runPart(src, pi) {
   jobs.set(id, job);
   const tell = () => watch?.(src, pi);
   tell();
-  const opt = { ...ai.keys(SET), min: SET.min, onTry: (t) => ((job.note = t), tell()) };
   try {
+    await fresh;
+    const opt = { ...ai.keys(SET), min: SET.min, onTry: (t, log) => ((job.note = t), (job.log = log), tell()) };
     if (p.img) {
       const got = [];
       await ai.readImage({
@@ -477,7 +479,8 @@ async function runPart(src, pi) {
         const from = had ? p.s[had - 1].t : p.a; // 上次寫到一半，就從斷掉的地方接著寫
         let shift = null;
         const r = await ai.transcribe({
-          ...opt, vid: src.vid, a: from, b: p.b,
+          ...opt, vid: src.vid, a: from, b: p.b, first: SET.how,
+          onWin: (how) => SET.how !== how && ((SET.how = how), keepSet()),
           onLine(t, x) {
             shift ??= from > 5 && t < from - 5 ? from : 0; // 有時會從這一段開頭重新算時間，換算回來
             const at = t + shift;
@@ -689,17 +692,19 @@ function reader(id) {
       .map((l) => `<li><span><b lang="${src.lang}">${esc(l.a[1])}</b>${lvTag(l.a[3])} ${esc(l.a[5])}</span>${l.had ? '<span class="sub">已經有了</span>' : `<button class="btn small" data-do="pick" data-p="${l.k}" data-si="${l.si}" data-n="${l.n}">存</button>`}</li>`)
       .join('')}</ul>${left > 1 && left <= 30 ? `<button class="btn small all" data-do="pickAll">全部存起來（${left} 顆蛋）</button>` : ''}</details>`;
   }
-  const loading = (t, since) => `<div class="note"><p class="load"><span class="hop">${monster('ja', 'busy', 1)}</span><span>${t}${since ? `<span class="sub" data-since="${since}"></span>` : ''}</span></p></div>`;
+  const loading = (t, since, more = '') => `<div class="note"><p class="load"><span class="hop">${monster('ja', 'busy', 1)}</span><span>${t}${since ? `<span class="sub" data-since="${since}"></span>` : ''}</span></p>${more}</div>`;
   const paste = '<button class="btn small" data-do="paste">貼上逐字稿</button>';
+  const why = (log) => (log?.length ? `<details class="fold why"><summary>前面 ${log.length} 次為什麼不行</summary><ol>${log.map((l) => `<li>${esc(l.how)}（${esc(l.model)}，${l.s} 秒）：${esc(l.said || l.code)}</li>`).join('')}</ol><button class="btn small" data-do="copyWhy">複製</button></details>` : '');
   function jobHTML(k) {
     const p = src.parts[k];
     const j = jobs.get(src.id + '/' + k);
-    if (j?.run) return loading(p.img ? '正在認字…' : `${j.note || '正在拿逐字稿'}${p.a || p.s.length ? `，寫到 ${T.mmss(p.s.length ? p.s[p.s.length - 1].t : p.a)}` : ''}`, j.since);
-    if (j?.err) return `<div class="note"><p class="warn">${esc(j.err)}</p>${j.said ? `<p class="sub">Google 的回覆：${esc(j.said)}</p>` : ''}<div class="row"><button class="btn small pri" data-do="again" data-p="${k}">再試一次</button>${j.code === 'key' || j.code === 'model' ? '<a class="btn small" href="#/set">去設定</a>' : ''}${yt ? paste : ''}</div></div>`;
+    if (j?.run) return loading(p.img ? '正在認字…' : `${j.note || '正在讀逐字稿'}${p.a || p.s.length ? `，寫到 ${T.mmss(p.s.length ? p.s[p.s.length - 1].t : p.a)}` : ''}`, j.since, why(j.log));
+    if (j?.err) return `<div class="note"><p class="warn">${esc(j.err)}</p>${j.log?.length ? why(j.log) : j.said ? `<p class="sub">Google 的回覆：${esc(j.said)}</p>` : ''}<div class="row"><button class="btn small pri" data-do="again" data-p="${k}">再試一次</button>${j.code === 'key' || j.code === 'model' ? '<a class="btn small" href="#/set">去設定</a>' : ''}${yt ? paste : ''}</div></div>`;
     if ((p.st === 'raw' || p.st === 'img') && !can(p))
       return `<div class="note"><p>${ai.trial() ? '試玩版不能直接聽影片，請貼上 YouTube 自己的逐字稿。' : yt ? '還沒有逐字稿。填好金鑰就會自動寫；也可以貼上 YouTube 自己的逐字稿。' : '要填好金鑰，才能認出圖片裡的字。'}</p><div class="row">${ai.trial() ? '' : '<a class="btn small pri" href="#/set">去填金鑰</a>'}${yt ? paste : ''}</div></div>`;
     return '';
   }
+  const drawn = ['', ''];
   function status() {
     const top = $('#state');
     const more = $('#more');
@@ -717,8 +722,9 @@ function reader(id) {
         else if ([...jobs].some(([q, j]) => j.run && q.startsWith(src.id + '/') && q.includes('#')) && !t) t = '<p class="gnote">正在補上中文和生字…</p>';
       } else if (!h && src.parts.every((p) => p.st === 'ok')) t = `<div class="note"><p>${yt ? '這部影片裡沒聽到有人說話。' : '這一頁沒有文字。'}</p>${yt ? `<div class="row">${paste}</div>` : ''}</div>`;
     }
-    if (top.innerHTML !== t) top.innerHTML = t;
-    if (more.innerHTML !== m) more.innerHTML = m;
+    // 內容真的變了才重畫，打開的「為什麼不行」才不會自己關起來
+    if (drawn[0] !== t) top.innerHTML = drawn[0] = t;
+    if (drawn[1] !== m) more.innerHTML = drawn[1] = m;
     tick();
   }
   const tick = () => $$('[data-since]').forEach((n) => (n.textContent = `（${Math.round((Date.now() - n.dataset.since) / 1000)} 秒）`));
@@ -900,6 +906,10 @@ function reader(id) {
       status();
     },
     paste: pasteDialog,
+    copyWhy(b) {
+      const text = [src.title, 'https://youtu.be/' + src.vid, ...$$('li', b.closest('details')).map((l, i) => `${i + 1}. ${l.textContent}`)].join('\n');
+      navigator.clipboard.writeText(text).then(() => toast('複製好了，貼給 Claude 就行'), () => toast('複製不了，請改用截圖'));
+    },
     menu() {
       const f = flat[player.i];
       dialog(
@@ -1426,7 +1436,7 @@ function setPage() {
     ${ai.trial() ? '<section><h2>試玩版</h2><p>查單字、翻譯、認圖片、批改造句，都用你的 Claude 帳號，不用金鑰。單字存在這個瀏覽器裡。YouTube 自動寫逐字稿和原聲循環，要等正式版。</p></section>' : `<section><h2>Gemini 金鑰（API key）</h2><p>有了它，才能自動寫逐字稿、查單字、認圖片。有免費額度。</p>
       <ol class="steps"><li>打開 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>，用 Google 帳號登入</li><li>按「Create API key」，複製那一長串</li><li>貼在下面</li></ol>
       <form class="full add" data-submit="key"><input type="password" id="key" autocomplete="off" placeholder="貼上 API key" aria-label="Gemini 金鑰" value="${esc(SET.key)}"><div class="row"><button class="btn pri" id="key-ok">存起來並檢查</button>${SET.key ? '<button type="button" class="btn bad" data-do="noKey">清除</button>' : ''}</div></form>
-      <p id="key-say" role="status">${SET.key && SET.models ? `<span class="good">可以用了。</span><span class="sub">聽影片：${esc(SET.models.big[0])}；查單字：${esc(SET.models.small[0])}</span>` : ''}</p>
+      <p id="key-say" role="status">${SET.key && SET.models ? `<span class="good">可以用了。</span><span class="sub">逐字稿：${esc((SET.models.read || SET.models.big)[0])}；查單字：${esc(SET.models.small[0])}</span>` : ''}</p>
       <p class="note">金鑰只存在這台裝置，只會傳給 Google。用免費額度時，Google 可能會看內容、拿去改進產品，所以<b>還沒公開的論文稿不要放進來</b>。</p></section>`}
     <section><h2>挑哪些生字</h2><p>逐字稿裡，這個級別以上的字會畫虛線。級別由 AI 估計。</p><div class="three">${Object.entries(T.LANGS).map(([k, l]) => `<label>${l.name}<select data-change="min" data-lang="${k}" id="min-${k}">${l.levels.map((v) => `<option ${v === SET.min[k] ? 'selected' : ''}>${v}</option>`).join('')}</select></label>`).join('')}</div></section>
     <section><h2>夥伴圖片</h2><p>選一張自己的圖片，會變成像素風站在首頁。只存在這台裝置。</p><div class="row">${SET.pal ? `<img src="${SET.pal}" alt="目前的夥伴" style="width:96px;height:96px;object-fit:contain;image-rendering:pixelated">` : ''}<button class="btn" data-do="pal">選圖片</button>${SET.pal ? '<button class="btn bad" data-do="noPal">拿掉</button>' : ''}</div><input type="file" id="fpal" accept="image/*" data-change="palFile" hidden></section>
@@ -1443,6 +1453,7 @@ function setPage() {
       try {
         SET.models = await ai.check(key);
         SET.key = key;
+        SET.how = '';
         keepSet();
         [...jobs].forEach(([k, j]) => j.run || jobs.delete(k));
         toast('金鑰可以用了！');
@@ -1507,6 +1518,8 @@ function setPage() {
     SET.seeded = true;
     keepSet();
   }
+  if (SET.key && !(SET.models?.read && SET.models.at > Date.now() - 7 * srs.DAY))
+    fresh = ai.check(SET.key).then((m) => ((SET.models = m), keepSet()), () => {}); // 模型常換，每週重查一次
   addEventListener('hashchange', render);
   render();
   if (await ai.findClaude()) render();

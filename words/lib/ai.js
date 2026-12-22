@@ -1,6 +1,6 @@
 // 和 Gemini 说话。密钥只从这台设备直接发给 Google，不经过别的服务器。
 
-import { secs } from './text.js?v=261222122037';
+import { secs } from './text.js?v=261222124309';
 
 const BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
@@ -34,15 +34,19 @@ export function pickModels(list) {
   for (const m of list) {
     const id = String(m.name || '').replace(/^models\//, '');
     if (!(m.supportedGenerationMethods || []).includes('generateContent')) continue;
-    const k = id.match(/^gemini-(\d+(?:\.\d+)?)-flash(-lite)?(-preview.*|-latest|-\d{3})?$/);
-    if (k) got.push({ id, v: +k[1], lite: !!k[2], pre: /preview/.test(id) });
+    const k = id.match(/^gemini-(?:(\d+(?:\.\d+)?)-)?(flash-lite|flash|hydrogen|helium)(-preview.*|-\d{3})?$/);
+    if (k && (k[1] || !/flash/.test(k[2]))) got.push({ id, kind: k[2], v: +(k[1] || 99), pre: /preview/.test(id) });
   }
-  got.sort((a, b) => a.pre - b.pre || b.v - a.v || a.id.length - b.id.length);
-  const full = got.filter((m) => !m.lite).map((m) => m.id);
-  const lite = got.filter((m) => m.lite).map((m) => m.id);
-  if (!full.length && !lite.length) return null;
-  // 听视频、认图片用大的；查单词用小的，免费次数通常更多。第一个不行就换下一个
-  return { big: [...full.slice(0, 2), ...lite.slice(0, 1)], small: [...lite.slice(0, 2), ...full.slice(0, 1)] };
+  got.sort((x, y) => x.pre - y.pre || y.v - x.v || x.id.length - y.id.length);
+  const of = (kind, n) => got.filter((m) => m.kind === kind).slice(0, n).map((m) => m.id);
+  const [full, lite, he, h] = [of('flash', 2), of('flash-lite', 2), of('helium', 1), of('hydrogen', 1)];
+  if (!got.length) return null;
+  return {
+    big: [...full, ...he, ...lite.slice(0, 1)], // 認圖片、從頭聽影片
+    small: [...lite, ...full.slice(0, 1), ...he], // 查單字、翻譯：次數多，用額度比較多的
+    read: [...he, ...lite.slice(0, 1), ...h, ...full.slice(0, 1)], // 讀影片的逐字稿：新的模型排前面
+    at: Date.now(),
+  };
 }
 
 export async function check(key) {
@@ -193,32 +197,34 @@ async function once({ key, model, parts, config, feed, patience }) {
   return { ok: true, cut: !!out.stop && out.stop !== 'STOP' };
 }
 
-/** 照順序試每一種問法，前一種不行就換下一種。plans：[{ model, parts, low, note }] */
-async function ask({ key, models, parts, onObject, onText, plans, patience = 30000, onTry }) {
+/** 照順序試每一種問法，前一種不行就換下一種，並記下每次為什麼不行。
+ *  plans：[{ model, parts, how, note, low, patience, must }]；must 表示一句都沒拿到也算失敗 */
+async function ask({ key, models, parts, onObject, onText, plans, patience = 30000, onTry, got, keep }) {
   if (!key && claude) return viaClaude(parts, onObject);
   if (!key) throw new AIError('key');
   plans ??= (models || []).map((model) => ({ model, parts }));
   if (!plans.length) throw new AIError('model');
-  let worst;
-  let said = '';
+  const log = [];
   let retry = 0;
   for (const plan of plans) {
-    if (plan.note) onTry?.(plan.note);
+    if (plan.note) onTry?.(plan.note, log);
     let extras = true; // 先帶上「少想一點、畫面用低清」這些選項，不認得就拿掉再試
     for (let turn = 0; turn < 3; turn++) {
-      const v = +(plan.model.match(/gemini-(\d+(?:\.\d+)?)/)?.[1] || 0);
+      const num = plan.model.match(/gemini-(\d+(?:\.\d+)?)/);
       const config = { temperature: 0.2, maxOutputTokens: 32768 };
       if (extras) {
-        config.thinkingConfig = v >= 3 ? { thinkingLevel: 'low' } : { thinkingBudget: 0 };
+        config.thinkingConfig = !num || +num[1] >= 3 ? { thinkingLevel: 'low' } : { thinkingBudget: 0 };
         if (plan.low) config.mediaResolution = 'MEDIA_RESOLUTION_LOW';
       }
       const feed = onText || objectScanner(onObject);
-      const r = await once({ key, model: plan.model, parts: plan.parts, config, feed, patience: plan.patience || patience });
-      if (r.ok) return r;
-      if (r.code === 'key' || r.code === 'net') throw new AIError(r.code, r.said);
-      worst = r.code;
-      said = r.said;
+      const born = Date.now();
+      let r = await once({ key, model: plan.model, parts: plan.parts, config, feed, patience: plan.patience || patience });
+      if (r.ok && plan.must && !r.cut && !got()) r = { code: 'none', said: '沒有給逐字稿' };
+      if (r.ok) return { ...r, plan, log };
+      log.push({ how: plan.how || '', model: plan.model, code: r.code, s: Math.round((Date.now() - born) / 1000), said: r.said || '' });
+      if (r.code === 'key' || r.code === 'net') throw Object.assign(new AIError(r.code, r.said), { log });
       retry = r.retry || retry;
+      if (r.code === 'rate' && keep && plan.id === keep) throw Object.assign(new AIError('rate', r.said), { log, retry }); // 好用的方法只是太快了：等一下再用它
       if (r.code === 'bad' && extras) {
         extras = false;
         continue;
@@ -230,9 +236,9 @@ async function ask({ key, models, parts, onObject, onText, plans, patience = 300
       break;
     }
   }
-  const e = new AIError(worst === 'bad' ? (plans[0].note ? 'video' : 'empty') : worst, said);
-  e.retry = retry;
-  throw e;
+  const last = log[log.length - 1];
+  const code = log.some((l) => l.code === 'rate') && last.code !== 'day' ? 'rate' : last.code;
+  throw Object.assign(new AIError(code === 'bad' || code === 'none' ? (plans[0].note ? 'video' : 'empty') : code, last.said), { log, retry });
 }
 
 /** 把「12:34 句子」一行一行拆出來 */
@@ -269,28 +275,32 @@ const clock = (t) => {
   return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
 };
 
-/** 影片的逐字稿，一句一行。先用「讀現成逐字稿」的模式，不行再真的從頭聽 */
-export async function transcribe({ key, models, vid, a, b, onLine, onTry }) {
-  const text = `Write out what is said in this video from ${clock(a)} to ${clock(b)}, working from the video's transcript.
-One sentence per line, exactly in this form and nothing else:
+/** 影片的逐字稿，一句一行。先只給 AI 看影片的「逐字稿」這一層，不行再真的聽聲音 */
+export async function transcribe({ key, models, vid, a, b, first, onLine, onTry, onWin }) {
+  const range = `from ${clock(a)} to ${clock(b)}`;
+  const form = `One sentence per line, exactly in this form and nothing else:
 MM:SS sentence
 - MM:SS is when the sentence starts, measured from the beginning of the full video (minutes may exceed 59).
 - Keep the original language and the speaker's own words, with normal punctuation and capitals. No translation, speaker names or sound descriptions.
 - Start a new line when the speaker changes. Split anything longer than about 12 seconds at a natural pause.
-- Cover the whole range in order. Do not summarize or skip.
-If nobody speaks in that range, output nothing.`;
-  const file = { fileData: { fileUri: `https://www.youtube.com/watch?v=${vid}` } };
-  const clip = { ...file, videoMetadata: { startOffset: `${Math.floor(a)}s`, endOffset: `${Math.ceil(b)}s` } };
-  const read = { ...file, mediaProcessing: 'AGENTIC' };
-  const quick = models?.small || [];
-  const best = (models?.big || []).filter((m) => !quick.slice(0, 1).includes(m));
+- Cover the whole range in order. Do not summarize or skip.`;
+  const file = { fileData: { fileUri: `https://www.youtube.com/watch?v=${vid}`, mimeType: 'video/mp4' } };
+  const clip = { startOffset: `${Math.floor(a)}s`, endOffset: `${Math.ceil(b)}s` };
+  const read = [{ ...file, videoMetadata: { contentLayers: ['TRANSCRIPT'] } }, { text: `Write out what is said in this video ${range}, using the timestamped transcript you were given.\n${form}\nIf you were not given a transcript, output only the word NONE. Never invent speech.` }];
+  const listen = (videoMetadata) => [{ ...file, videoMetadata }, { text: `Write out what is said in this video ${range}. Listen to the audio.\n${form}\nIf nobody speaks in that range, output nothing.` }];
+  const uniq = (l) => [...new Set(l.filter(Boolean))];
+  const quick = uniq(models?.read || [models?.small?.[0], models?.big?.[0]]);
+  const ears = uniq([models?.big?.[0], models?.small?.[0]]);
   const plans = [
-    ...[quick[0], best[0]].filter(Boolean).map((model) => ({ model, parts: [read, { text }], note: '正在拿逐字稿', patience: 60000 })),
-    ...[best[0] || quick[0], quick[0]].filter(Boolean).map((model) => ({ model, parts: [clip, { text }], low: true, note: '改成從頭聽，要一兩分鐘', patience: 150000 })),
-  ];
-  const feed = lineScanner(onLine);
-  const r = await ask({ key, plans, parts: [file, { text }], onText: feed, onTry });
+    ...quick.map((model) => ({ id: 'read|' + model, how: '讀逐字稿', model, parts: read, note: '正在讀逐字稿', patience: 45000, must: true })),
+    ...ears.map((model) => ({ id: 'audio|' + model, how: '聽聲音', model, parts: listen({ ...clip, contentLayers: ['AUDIO'] }), note: '改成聽聲音，要一兩分鐘', patience: 150000 })),
+    ...ears.slice(0, 1).map((model) => ({ id: 'video|' + model, how: '看影片', model, parts: listen(clip), low: true, note: '改成看整段影片，會更慢', patience: 150000 })),
+  ].sort((x, y) => (y.id === first) - (x.id === first)); // 上次成功的方法排第一
+  let n = 0;
+  const feed = lineScanner((t, x) => (n++, onLine(t, x)));
+  const r = await ask({ key, plans, parts: [file], onText: feed, onTry, keep: first, got: () => (feed('\n'), n) });
   if (!r.cut) feed('\n'); // 最後一行補上換行，才會被拆出來
+  onWin?.(r.plan.id);
   return r;
 }
 

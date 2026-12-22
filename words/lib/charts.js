@@ -1,5 +1,5 @@
 // 两张图：一个词的记忆曲线；接下來 7 天每天要複習幾個。
-import { curve, recall, dayStart, DAY, TARGET } from './srs.js?v=261222122037';
+import { curve, recall, dayStart, DAY, TARGET } from './srs.js?v=261222124309';
 
 export const md = (t) => {
   const d = new Date(t);

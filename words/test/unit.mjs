@@ -128,6 +128,8 @@ test('自动选模型：取最新的 Flash，不选画图、语音那些', () =>
   const r = pickModels([m('gemini-3.6-flash'), m('gemini-3.8-flash'), m('gemini-3.5-flash-lite'), m('gemini-3.8-flash-image'), m('gemini-3.8-flash-tts'), m('gemini-4-pro'), m('gemini-3.1-flash-lite'), m('text-embedding-9', ['embedContent'])]);
   assert.deepEqual(r.big, ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite']);
   assert.equal(r.small[0], 'gemini-3.5-flash-lite');
+  const n = pickModels([m('gemini-3.8-flash'), m('gemini-3.5-flash-lite'), m('gemini-helium'), m('gemini-4-hydrogen'), m('gemini-4-carbon'), m('gemini-flash-latest')]);
+  assert.deepEqual(n.read, ['gemini-helium', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-3.8-flash']);
   assert.equal(pickModels([m('gemini-4-pro')]), null);
 });
 test('PDF 断行拼回段落', () => {
