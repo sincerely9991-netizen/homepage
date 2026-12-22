@@ -53,14 +53,12 @@ async function install(page, over = {}) {
     const custom = over.answer?.(call, seen);
     if (custom) return r.fulfill({ headers: cors, ...custom });
     let out = '';
-    if (/Listen to this video/.test(text)) {
-      const a = +(body.contents[0].parts[0].fileData && body.contents[0].parts[0].videoMetadata?.startOffset?.replace('s', '')) || 0;
+    if (/Write out what is said in this video/.test(text)) {
+      const [, m, sec] = text.match(/from (\d+):(\d+) to/);
+      const a = +m * 60 + +sec;
       const mm = (t) => String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0');
-      out = [['Today we are going to talk about how bridges survive earthquakes.', '今天我們要聊橋梁怎麼撐過地震。', [['survive', 'survive', 'sərˈvaɪv', 'B2', '動', '撐過、存活'], ['earthquakes', 'earthquake', 'ˈɜːrθkweɪk', 'B1', '名', '地震']]],
-        ['Engineers have come up with a clever solution.', '工程師想出了一個聰明的辦法。', [['come up with', 'come up with', 'kʌm ʌp wɪð', 'B2', '片語', '想出'], ['clever', 'clever', 'ˈklevər', 'B1', '形', '聰明的']]],
-        ['It is surprisingly simple.', '意外地簡單。', [['surprisingly', 'surprisingly', 'sərˈpraɪzɪŋli', 'C1', '副', '令人意外地']]]]
-        .map(([x, zh, w], i) => JSON.stringify({ t: mm((over.relative ? 0 : a) + 2 + i * 5), e: mm((over.relative ? 0 : a) + 6 + i * 5), x, zh, w })).join('\n');
-    } else if (/numbered caption fragments/.test(text)) out = '{"a":0,"b":1,"x":"All right, so here we are, the cool thing.","zh":"好，我們到了，最酷的是。","w":[["cool","cool","kuːl","A2","形","很酷"]]}\n{"a":2,"b":2,"x":"The end.","zh":"結束。","w":[]}';
+      out = ['Today we are going to talk about how bridges survive earthquakes.', 'Engineers have come up with a clever solution.', 'It is surprisingly simple.'].map((x, n) => `${mm((over.relative ? 0 : a) + 2 + n * 5)} ${x}`).join('\n');
+    }
     else if (/This image is a page/.test(text)) out = '{"x":"柱の根元が腐朽していた。","zh":"柱子的根部已經腐朽。","w":[["腐朽","腐朽","ふきゅう","專業","名","腐爛"],["根元","根元","ねもと","N2","名","根部"]]}';
     else if (/work through these numbered/.test(text)) out = text.split('\n\n').pop().split('\n').map((l) => { const [, i, x] = l.match(/^(\d+)\. (.*)$/); const w = x.match(/[A-Za-z]{6,}/)?.[0]; return JSON.stringify({ i: +i, zh: `第 ${i} 句的中文`, w: w ? [[w, w.toLowerCase(), 'x', 'B2', '名', '意思' + i]] : [] }); }).join('\n');
     else if (/asked to write a sentence/.test(text)) out = '{"score":2,"fixed":"An elephant uses its trunk to drink water.","zh":"大象用鼻子喝水。","tip":"注意單複數和 to 的用法。"}';

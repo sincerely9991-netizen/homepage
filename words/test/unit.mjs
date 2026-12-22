@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as srs from '../lib/srs.js';
 import * as T from '../lib/text.js';
-import { objectScanner, pickModels } from '../lib/ai.js';
+import { objectScanner, lineScanner, pickModels } from '../lib/ai.js';
 import { joinLines } from '../lib/files.js';
 import { samples } from '../lib/samples.js';
 
@@ -113,6 +113,15 @@ test('AI 的回答不管怎么包装都能拆出来，断在哪都行', () => {
       for (let i = 0; i < text.length; i += size) feed(text.slice(i, i + size));
       assert.deepEqual(got, objs, text.slice(0, 30));
     }
+});
+test('逐字稿一行一句：各種寫法、斷在哪都行', () => {
+  const text = '00:02 Good morning.\n[00:05] - How are you?\n1:02:03 Fine: thanks.\n\nnot a line\n62:10  And you?\n';
+  for (const size of [1, 5, 999]) {
+    const got = [];
+    const feed = lineScanner((t, x) => got.push([t, x]));
+    for (let i = 0; i < text.length; i += size) feed(text.slice(i, i + size));
+    assert.deepEqual(got, [[2, 'Good morning.'], [5, 'How are you?'], [3723, 'Fine: thanks.'], [3730, 'And you?']]);
+  }
 });
 test('自动选模型：取最新的 Flash，不选画图、语音那些', () => {
   const m = (name, g = ['generateContent']) => ({ name: 'models/' + name, supportedGenerationMethods: g });

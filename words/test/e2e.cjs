@@ -35,34 +35,42 @@ steps['金鑰：錯的會說明，對的會選好模型'] = async (p) => {
   await p.waitForSelector('#key-say .good');
   assert.match(await p.textContent('#key-say'), /gemini-3\.8-flash.*gemini-3\.5-flash-lite/);
 };
-steps['貼 YouTube 連結：自動出逐字稿、中文、級別'] = async (p, seen) => {
+steps['貼 YouTube 連結：先出原文，再補中文和級別'] = async (p, seen) => {
   await ready(p);
   await addYT(p);
   await p.waitForSelector('.line >> nth=2');
-  assert.equal(await p.textContent('#title'), 'Test video');
   assert.equal(await p.locator('.line').count(), 3);
-  assert.match(await p.textContent('.line >> nth=0'), /今天我們要聊橋梁/);
+  await p.waitForFunction(() => document.querySelector('#title').textContent === 'Test video');
+  await p.waitForSelector('.zh >> nth=2');
+  assert.match(await p.textContent('.line >> nth=0'), /0:02.*how bridges survive.*第 0 句的中文/s);
   await p.click('.picks summary');
-  assert.match(await p.textContent('.picks'), /surprisinglyC1.*令人意外地/s);
+  assert.match(await p.textContent('.picks'), /earthquakesB2|bridgesB2/);
   const part = seen[0].body.contents[0].parts[0];
   assert.equal(part.fileData.fileUri, 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
-  assert.match(seen[0].text, /Traditional Chinese \(Taiwan wording\)/);
+  assert.equal(part.mediaProcessing, 'AGENTIC', '先讀現成的逐字稿，不從頭聽');
+  assert.match(seen[1].text, /Traditional Chinese \(Taiwan wording\)/);
+  assert.equal(seen.length, 2);
   await p.reload();
   await p.waitForSelector('.line >> nth=2');
-  assert.equal(seen.length, 1, '重新打開不會再花一次額度');
+  await p.waitForTimeout(300);
+  assert.equal(seen.length, 2, '重新打開不會再花一次額度');
 };
-steps['長影片分段；第二段的時間換算正確'] = async (p) => {
-  await p.evaluate(() => (window.__yt = { log: [], dur: 700 }));
-  await p.addInitScript(() => (window.__long = true));
+steps['長影片：自動一段接一段，接成一長條'] = async (p, seen) => {
   await ready(p);
-  await p.evaluate(() => import('./lib/player.js').then((m) => m.loadYT()).then(() => (window.__yt.dur = 700)));
+  await p.evaluate(() => import('./lib/player.js').then((m) => m.loadYT()).then(() => (window.__yt.dur = 1500)));
   await addYT(p);
-  await p.waitForSelector('.line >> nth=2');
-  assert.deepEqual(await p.locator('#chips button').allTextContents(), ['0:00–5:00', '5:00–10:00', '10:00–11:40'].slice(0, 3));
-  await p.click('#chips button >> nth=1');
-  await p.waitForSelector('.line >> nth=2');
-  assert.equal((await p.textContent('.ts >> nth=0')).trim(), '5:02');
+  await p.waitForSelector('.line >> nth=8');
+  assert.equal(await p.locator('.line').count(), 9);
+  assert.ok(await p.locator('#chips').isHidden());
+  assert.deepEqual((await p.locator('.ts').allTextContents()).map((t) => t.trim()), ['0:02', '0:07', '0:12', '10:02', '10:07', '10:12', '20:02', '20:07', '20:12']);
+  await p.waitForSelector('.zh >> nth=8');
+  await p.waitForFunction(() => !document.querySelector('#more').textContent);
+  assert.equal(seen.filter((c) => /Write out/.test(c.text)).length, 3);
+  await p.click('.ts >> nth=7');
+  await p.waitForFunction(() => document.querySelector('.line.on')?.dataset.p === '2');
+  assert.equal(await p.evaluate(() => window.__yt.log.filter((x) => x[0] === 'seek').pop()[1]), 1206.75);
 };
+steps['長影片：自動一段接一段，接成一長條'].relative = true;
 steps['原聲：播一次就停、播三次、循環、自動下一句、倍速'] = async (p) => {
   await go(p, '#/s/fix-yt');
   await p.waitForSelector('.line');
@@ -75,18 +83,18 @@ steps['原聲：播一次就停、播三次、循環、自動下一句、倍速'
   let l = await log();
   assert.deepEqual(l.filter((x) => x[0] === 'seek').map((x) => x[1]), [0.95], '從這句開頭前一點點開始');
   assert.ok(Math.abs(l.find((x) => x[0] === 'pause')[1] - 4.9) < 1.2, '在這句結尾停：' + JSON.stringify(l));
-  await p.click('[data-do=times][data-n="3"]');
+  await p.selectOption('#times', '3');
   await p.click('.ts >> nth=0');
   await p.waitForFunction(() => window.__yt.p.st === 2);
   assert.equal((await log()).filter((x) => x[0] === 'seek').length, 3);
-  await p.click('[data-do=times][data-n="0"]');
+  await p.selectOption('#times', '0');
   await p.click('.ts >> nth=0');
   await p.waitForFunction(() => window.__yt.log.filter((x) => x[0] === 'seek').length >= 5);
   assert.ok(await playing(), '循環時不會停');
   await p.click('[data-do=toggle]');
   await p.waitForFunction(() => window.__yt.p.st === 2);
   await log();
-  await p.click('[data-do=times][data-n="1"]');
+  await p.selectOption('#times', '1');
   await p.click('[data-do=auto]');
   await p.selectOption('#rate', '0.75');
   await p.click('.ts >> nth=0');
@@ -106,29 +114,31 @@ steps['直接點影片的播放鍵：字幕跟著走'] = async (p) => {
   await p.evaluate(() => { window.__yt.fast = 10; window.__yt.p.playVideo(); });
   await p.waitForFunction(() => document.querySelector('.line.on')?.dataset.i === '1');
 };
-steps['作者不准嵌入的影片：說清楚，還能貼逐字稿'] = async (p) => {
+steps['作者不准嵌入的影片：說清楚，逐字稿照樣有，改用朗讀'] = async (p) => {
   await ready(p);
   await p.evaluate(async () => { const m = await import('./lib/player.js'); const YT = await m.loadYT(); window.__yt.dur = 0; const P = YT.Player; YT.Player = class extends P { constructor(el, o) { super(el, o); setTimeout(() => o.events.onError({ data: 150 }), 60); } }; });
   await addYT(p);
-  await p.waitForSelector('#state [data-do=paste]');
-  assert.match(await p.textContent('#state'), /作者不允許/);
+  await p.waitForFunction(() => /作者不允許/.test(document.querySelector('#toast').textContent));
+  await p.click('.ts >> nth=0');
+  await p.waitForFunction(() => /bridges/.test(window.__said[0]?.[0]));
 };
-steps['貼逐字稿：沒金鑰也能讀；有金鑰會整理成句子'] = async (p, seen) => {
+steps['貼逐字稿：馬上就有；有金鑰會再補中文'] = async (p, seen) => {
   await addYT(p);
   await p.waitForSelector('#state [data-do=paste]');
   await p.click('#state [data-do=paste]');
-  await p.fill('#t-text', '0:01\nall right so here we are\n0:05\nthe cool thing\n0:12\nthe end');
+  await p.fill('#t-text', '0:01\nGood morning everyone.\n0:05\nToday we will talk\n0:09\nabout old wood.\n10:20\nThe end.');
   await p.click('dialog .pri');
-  await p.waitForSelector('.line');
-  assert.match(await p.textContent('.x'), /all right so here we are/);
+  await p.waitForSelector('.line >> nth=2');
+  assert.deepEqual(await p.locator('.x').allTextContents(), ['Good morning everyone.', 'Today we will talk about old wood.', 'The end.']);
   assert.equal(seen.length, 0);
   await key(p);
   await p.waitForSelector('#key-say .good');
   await go(p, '#/');
   await p.click('.item >> nth=0');
-  await p.waitForFunction(() => document.querySelector('.x')?.textContent.startsWith('All right, so here'));
-  const s = (await srcs(p)).find((k) => k.vid === 'dQw4w9WgXcQ').parts[0].s;
-  assert.deepEqual([s[0].t, s[0].e, s[1].t], [1, 12, 12]);
+  await p.waitForSelector('.zh >> nth=2');
+  assert.ok(seen.every((c) => /numbered sentences/.test(c.text)), '有逐字稿就不再聽影片');
+  const s = (await srcs(p)).find((k) => k.vid === 'dQw4w9WgXcQ').parts;
+  assert.deepEqual([s[0].s[0].t, s[0].s[1].t, s[1].s[0].t], [1, 5, 620]);
 };
 steps['點字：查意思、存、連成片語、自己寫意思'] = async (p, seen) => {
   await go(p, '#/s/fix-yt');
@@ -387,7 +397,7 @@ steps['換頁太快：上一份的內容不會跑到這一頁'] = async (p) => {
   await ready(p);
   await p.evaluate(() => { const raf = window.requestAnimationFrame; window.requestAnimationFrame = (f) => setTimeout(() => raf(f), 400); });
   await addYT(p);
-  await p.waitForFunction(async () => (await (await import('./lib/store.js')).all('src')).some((s) => s.vid === 'dQw4w9WgXcQ' && s.parts[0]?.st === 'ok'));
+  await p.waitForFunction(async () => (await (await import('./lib/store.js')).all('src')).some((s) => s.vid === 'dQw4w9WgXcQ' && s.parts[0]?.st !== 'raw'));
   await go(p, '#/s/fix-yt');
   await p.waitForTimeout(700);
   assert.match(await p.textContent('#lines'), /walking through a quiet forest/);
@@ -446,27 +456,73 @@ steps['免費次數用完：自動換模型；全用完會說明'] = async (p, s
   await ready(p);
   await addYT(p);
   await p.waitForSelector('.line');
-  assert.deepEqual(seen.map((c) => c.model), ['gemini-3.8-flash', 'gemini-3.6-flash']);
+  assert.deepEqual(seen.slice(0, 2).map((c) => c.model), ['gemini-3.5-flash-lite', 'gemini-3.8-flash']);
   await go(p, '#/s/fix-yt');
   await p.click('.tk:text-is("tall")');
   await p.waitForSelector('#sheet .warn');
   assert.match(await p.textContent('#sheet'), /今天的免費次數用完了/);
 };
-steps['免費次數用完：自動換模型；全用完會說明'].answer = ({ model, text }) => (model === 'gemini-3.8-flash' || /tapped/.test(text) ? { status: 429, json: { error: { code: 429, message: 'quota', details: [{ violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }] }] } } } : null);
+steps['免費次數用完：自動換模型；全用完會說明'].answer = ({ model, text }) => (model === 'gemini-3.5-flash-lite' || /tapped/.test(text) ? { status: 429, json: { error: { code: 429, message: 'quota', details: [{ violations: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }] }] } } } : null);
 steps['不認得的選項：拿掉再試一次'] = async (p, seen) => {
   await ready(p);
   await addYT(p);
   await p.waitForSelector('.line');
-  assert.deepEqual(seen.map((c) => !!c.body.generationConfig.thinkingConfig), [true, false]);
+  assert.deepEqual(seen.slice(0, 2).map((c) => !!c.body.generationConfig.thinkingConfig), [true, false]);
 };
 steps['不認得的選項：拿掉再試一次'].answer = ({ body }) => (body.generationConfig.thinkingConfig ? { status: 400, json: { error: { code: 400, message: 'Unknown name thinkingLevel' } } } : null);
-steps['寫到一半斷掉：留下寫好的句子'] = async (p) => {
+steps['寫到一半斷掉：留下寫好的，從斷掉的地方接著寫'] = async (p, seen) => {
   await ready(p);
   await addYT(p);
-  await p.waitForSelector('.line');
-  assert.equal(await p.locator('.line').count(), 1);
+  await p.waitForSelector('.line >> nth=3');
+  assert.deepEqual(await p.locator('.x').allTextContents(), ['Hello there friend.', 'Second line here.', 'Third line here.', 'Last line here.']);
+  assert.match(seen[1].text, /from 00:04 to/);
 };
-steps['寫到一半斷掉：留下寫好的句子'].answer = () => ({ contentType: 'text/event-stream', body: sse('{"t":"00:01","e":"00:03","x":"Hello there friend.","zh":"你好","w":[]}\n{"t":"00:04","x":"cut of', 60, 'MAX_TOKENS') });
+steps['舊的模型不會讀逐字稿：自動改成從頭聽'] = async (p, seen) => {
+  await ready(p);
+  await addYT(p);
+  await p.waitForSelector('.line >> nth=2');
+  const plans = seen.filter((c) => /Write out/.test(c.text)).map((c) => c.body.contents[0].parts[0]);
+  assert.ok(plans[0].mediaProcessing && !plans.at(-1).mediaProcessing);
+  assert.equal(plans.at(-1).videoMetadata.startOffset, '0s');
+};
+steps['舊的模型不會讀逐字稿：自動改成從頭聽'].answer = ({ body }) => (body.contents[0].parts[0].mediaProcessing ? { status: 400, json: { error: { code: 400, message: 'Unsupported media_processing' } } } : null);
+steps['一直沒回應：60 秒就換方法，會顯示幾秒，不會一直轉'] = async (p, seen) => {
+  await p.clock.install();
+  await p.reload();
+  await ready(p);
+  await p.route('**/*:streamGenerateContent*', (r) => (/AGENTIC/.test(r.request().postData()) ? new Promise(() => {}) : r.fallback()));
+  await addYT(p);
+  await p.waitForSelector('#state .load');
+  await p.clock.fastForward(12000);
+  await p.waitForFunction(() => /正在拿逐字稿.*1[23] 秒/.test(document.querySelector('#state').textContent));
+  await p.clock.fastForward(50000);
+  await p.waitForTimeout(200);
+  await p.clock.fastForward(61000);
+  await p.clock.runFor(400);
+  await p.waitForFunction(() => document.querySelectorAll('.line').length === 3);
+};
+steps['問得太密：說清楚，等一下自動繼續'] = async (p) => {
+  await ready(p);
+  await addYT(p);
+  await p.waitForFunction(() => /3 秒後自動繼續/.test(document.querySelector('#state')?.textContent));
+  await p.waitForSelector('.line >> nth=2');
+};
+{
+  let n = 0;
+  steps['問得太密：說清楚，等一下自動繼續'].answer = ({ text }) => (/Write out/.test(text) && n++ < 4 ? { status: 429, json: { error: { code: 429, message: 'slow down', details: [{ quotaId: 'PerMinute' }, { retryDelay: '1s' }] } } } : null);
+}
+steps['字的大小：小、中、大，會記住'] = async (p) => {
+  await go(p, '#/s/demo-en');
+  const px = () => p.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.x')).fontSize));
+  assert.equal(await px(), 17);
+  await p.click('[data-do=menu]');
+  await p.click('[data-do=size][data-k=s]');
+  assert.equal(await px(), 15);
+  await p.reload();
+  await p.waitForSelector('.x');
+  assert.equal(await px(), 15);
+};
+steps['寫到一半斷掉：留下寫好的，從斷掉的地方接著寫'].answer = ({ text }) => (!/Write out/.test(text) ? null : { contentType: 'text/event-stream', body: /from 00:00/.test(text) ? sse('00:01 Hello there friend.\n00:04 Second line here.\n00:08 cut of', 9, 'MAX_TOKENS') : sse('00:04 Second line here.\n00:08 Third line here.\n00:12 Last line here.', 9) });
 
 (async () => {
   const b = await chromium.launch();
@@ -481,7 +537,7 @@ steps['寫到一半斷掉：留下寫好的句子'].answer = () => ({ contentTyp
     p.on('pageerror', (e) => errs.push(e.stack.split('\n').slice(0, 3).join(' ')));
     p.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && errs.push(m.text()));
     try {
-      const seen = await install(p, { answer: steps[n].answer });
+      const seen = await install(p, { answer: steps[n].answer, relative: steps[n].relative });
       await p.goto(URL);
       await p.waitForSelector('.item');
       await p.evaluate(async (s) => (await import('./lib/store.js')).put('src', { ...s, created: Date.now() - 9 }), FILM);

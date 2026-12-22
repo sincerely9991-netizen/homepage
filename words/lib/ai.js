@@ -1,5 +1,7 @@
 // 和 Gemini 说话。密钥只从这台设备直接发给 Google，不经过别的服务器。
 
+import { secs } from './text.js';
+
 const BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
 export class AIError extends Error {
@@ -17,6 +19,7 @@ const SAY = {
   day: '今天的免費次數用完了。明天會恢復，或是到 Google AI Studio 開通付費。',
   rate: '問得太快了。等一分鐘再按「再試一次」。',
   busy: 'Google 那邊現在很忙。過一會兒再試。',
+  slow: 'Google 這次一直沒有回應。再試一次，或改用「貼上逐字稿」，那個最快。',
   net: '連不上網路，或是 Google 的服務在這裡打不開。',
   video: 'Google 讀不了這部影片：可能不是公開的，或是太長。可以改用「貼上逐字稿」。',
   blocked: '這一段被 Google 擋下來了（常見於歌詞）。可以改用「貼上逐字稿」。',
@@ -131,96 +134,120 @@ async function viaClaude(parts, onObject) {
 
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
-/** 发一次请求，边收边交出对象。models 里前一个不行就换后一个 */
-async function ask({ key, models, parts, onObject, video = false, low = false }) {
-  if (!key && claude) return viaClaude(parts, onObject);
-  if (!key) throw new AIError('key');
-  if (!models?.length) throw new AIError('model');
-  let worst;
-  let said = ''; // Google 的原話，出錯時給人看
-  for (const model of models) {
-    let extras = true; // 先带上「少想一点、画面用低清」这些可选项，不认就去掉再来
-    for (let turn = 0; turn < 3; turn++) {
-      const v = +(model.match(/gemini-(\d+(?:\.\d+)?)/)?.[1] || 0);
-      const config = { temperature: 0.2, maxOutputTokens: 32768 };
-      if (extras) {
-        config.thinkingConfig = v >= 3 ? { thinkingLevel: 'low' } : { thinkingBudget: 0 };
-        if (low) config.mediaResolution = 'MEDIA_RESOLUTION_LOW';
-      }
-      let r;
-      try {
-        r = await fetch(`${BASE}/models/${model}:streamGenerateContent?alt=sse`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-          body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: config }),
-        });
-      } catch {
-        throw new AIError('net');
-      }
-      if (r.ok) return await stream(r, onObject);
-      const body = await r.json().catch(() => null);
-      const code = reason(r.status, body);
-      said = `${model}：${r.status} ${String(body?.error?.message || '').slice(0, 220)}`;
-      if (code === 'key' || code === 'video') throw new AIError(code, said);
-      worst = code;
-      if (code === 'bad') {
-        if (extras) {
-          extras = false;
-          continue;
-        }
-        if (video && turn < 2) {
-          await wait(1200);
-          continue;
-        }
-        break;
-      }
-      if (code === 'busy' && turn < 1) {
-        await wait(1500);
-        continue;
-      }
-      break; // 次数用完、模型不存在、还是忙：换下一个模型
-    }
-  }
-  throw new AIError(worst === 'bad' ? (video ? 'video' : 'empty') : worst, said);
-}
-
-async function stream(r, onObject) {
-  let n = 0;
-  let stop = '';
-  const feed = objectScanner((o) => {
-    n++;
-    onObject(o);
-  });
-  const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
-  let buf = '';
-  const line = (l) => {
-    if (!l.startsWith('data:')) return;
-    let d;
-    try {
-      d = JSON.parse(l.slice(5));
-    } catch {
-      return;
-    }
-    if (d.promptFeedback?.blockReason) stop = d.promptFeedback.blockReason;
-    const c = d.candidates?.[0];
-    if (c?.finishReason) stop = c.finishReason;
-    for (const p of c?.content?.parts || []) if (p.text && !p.thought) feed(p.text);
-  };
+/** 問一次。太久沒動靜就放棄，讓外面換方法，不會一直轉 */
+async function once({ key, model, parts, config, feed, patience }) {
+  const ctl = new AbortController();
+  const born = Date.now();
+  let timer;
+  const kick = (ms) => (clearTimeout(timer), (timer = setTimeout(() => ctl.abort(), ms)));
+  kick(patience);
+  const out = { n: 0, stop: '' };
   try {
+    const r = await fetch(`${BASE}/models/${model}:streamGenerateContent?alt=sse`, {
+      method: 'POST',
+      signal: ctl.signal,
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig: config }),
+    });
+    if (!r.ok) {
+      const body = await r.json().catch(() => null);
+      const wait = JSON.stringify(body || {}).match(/"retryDelay":"(\d+)/);
+      return { code: reason(r.status, body), said: `${model}：${r.status} ${String(body?.error?.message || '').slice(0, 220)}`, retry: wait ? Math.min(90, +wait[1] + 2) : 0 };
+    }
+    const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buf = '';
+    const line = (l) => {
+      if (!l.startsWith('data:')) return;
+      let d;
+      try {
+        d = JSON.parse(l.slice(5));
+      } catch {
+        return;
+      }
+      if (d.promptFeedback?.blockReason) out.stop = d.promptFeedback.blockReason;
+      const c = d.candidates?.[0];
+      if (c?.finishReason) out.stop = c.finishReason;
+      for (const p of c?.content?.parts || [])
+        if (p.text && !p.thought) {
+          feed(p.text);
+          out.any = true;
+        }
+    };
     for (;;) {
       const { value, done } = await reader.read();
       if (done) break;
+      kick(out.any ? 25000 : patience);
       buf += value;
       const ls = buf.split(/\r?\n/);
       buf = ls.pop();
       ls.forEach(line);
     }
+    line(buf);
   } catch {
-    throw new AIError('net');
+    if (out.any) return { ok: true, cut: true }; // 寫到一半斷掉：先留著寫好的
+    return Date.now() - born > 15000 ? { code: 'slow', said: `${model}：${Math.round((Date.now() - born) / 1000)} 秒沒有回應` } : { code: 'net' };
+  } finally {
+    clearTimeout(timer);
   }
-  line(buf);
-  if (/SAFETY|RECITATION|PROHIBITED|BLOCKLIST|OTHER/.test(stop) && !n) throw new AIError('blocked', stop);
-  return { n, cut: stop && stop !== 'STOP' };
+  if (!out.any && /SAFETY|RECITATION|PROHIBITED|BLOCKLIST|OTHER/.test(out.stop)) return { code: 'blocked', said: `${model}：${out.stop}` };
+  return { ok: true, cut: !!out.stop && out.stop !== 'STOP' };
+}
+
+/** 照順序試每一種問法，前一種不行就換下一種。plans：[{ model, parts, low, note }] */
+async function ask({ key, models, parts, onObject, onText, plans, patience = 30000, onTry }) {
+  if (!key && claude) return viaClaude(parts, onObject);
+  if (!key) throw new AIError('key');
+  plans ??= (models || []).map((model) => ({ model, parts }));
+  if (!plans.length) throw new AIError('model');
+  let worst;
+  let said = '';
+  let retry = 0;
+  for (const plan of plans) {
+    if (plan.note) onTry?.(plan.note);
+    let extras = true; // 先帶上「少想一點、畫面用低清」這些選項，不認得就拿掉再試
+    for (let turn = 0; turn < 3; turn++) {
+      const v = +(plan.model.match(/gemini-(\d+(?:\.\d+)?)/)?.[1] || 0);
+      const config = { temperature: 0.2, maxOutputTokens: 32768 };
+      if (extras) {
+        config.thinkingConfig = v >= 3 ? { thinkingLevel: 'low' } : { thinkingBudget: 0 };
+        if (plan.low) config.mediaResolution = 'MEDIA_RESOLUTION_LOW';
+      }
+      const feed = onText || objectScanner(onObject);
+      const r = await once({ key, model: plan.model, parts: plan.parts, config, feed, patience: plan.patience || patience });
+      if (r.ok) return r;
+      if (r.code === 'key' || r.code === 'net') throw new AIError(r.code, r.said);
+      worst = r.code;
+      said = r.said;
+      retry = r.retry || retry;
+      if (r.code === 'bad' && extras) {
+        extras = false;
+        continue;
+      }
+      if (r.code === 'busy' && turn < 1) {
+        await wait(1500);
+        continue;
+      }
+      break;
+    }
+  }
+  const e = new AIError(worst === 'bad' ? (plans[0].note ? 'video' : 'empty') : worst, said);
+  e.retry = retry;
+  throw e;
+}
+
+/** 把「12:34 句子」一行一行拆出來 */
+export function lineScanner(onLine) {
+  let buf = '';
+  return (text) => {
+    buf += text;
+    const ls = buf.split('\n');
+    buf = ls.pop();
+    // 最後一行還沒寫完，先留著；真的寫完時 AI 會多給一個換行，沒給的話由外面補
+    for (const l of ls) {
+      const m = l.match(/^[\s\-*[(]*((?:\d{1,2}:)?\d{1,3}:\d{2})(?:[.,]\d+)?[\])]?\s*[-–:|]?\s*(\S.*)$/);
+      if (m) onLine(secs(m[1]), m[2].trim());
+    }
+  };
 }
 
 // ── 提示词 ──
@@ -242,21 +269,29 @@ const clock = (t) => {
   return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
 };
 
-/** 听一段 YouTube 视频，写出逐字稿 */
-export function transcribe({ key, models, vid, a, b, min, onObject }) {
-  const text = `You prepare listening material for a Chinese-speaking learner of English, Japanese or Korean.
-Listen to this video and transcribe the speech between ${clock(a)} and ${clock(b)} of the full video. Ignore speech outside that range.
-${RULES}
-Each object is one spoken sentence:
-{"t":"MM:SS","e":"MM:SS","x":"the sentence","zh":"中文翻譯","w":[["surface","base","reading","level","pos","meaning"]]}
-- t and e: when the sentence starts and ends, measured from the very beginning of the full video (minutes may exceed 59).
-- x: exactly what is said, in the original language, with normal punctuation. No translation, romanization, speaker names or sound descriptions.
-- If a sentence is longer than about 12 seconds, split it at a natural pause.
-${WORDS(min)}
-If nobody speaks in that range, output nothing at all.`;
+/** 影片的逐字稿，一句一行。先用「讀現成逐字稿」的模式，不行再真的從頭聽 */
+export async function transcribe({ key, models, vid, a, b, onLine, onTry }) {
+  const text = `Write out what is said in this video from ${clock(a)} to ${clock(b)}, working from the video's transcript.
+One sentence per line, exactly in this form and nothing else:
+MM:SS sentence
+- MM:SS is when the sentence starts, measured from the beginning of the full video (minutes may exceed 59).
+- Keep the original language and the speaker's own words, with normal punctuation and capitals. No translation, speaker names or sound descriptions.
+- Start a new line when the speaker changes. Split anything longer than about 12 seconds at a natural pause.
+- Cover the whole range in order. Do not summarize or skip.
+If nobody speaks in that range, output nothing.`;
   const file = { fileData: { fileUri: `https://www.youtube.com/watch?v=${vid}` } };
-  if (a > 0 || b - a >= 60) file.videoMetadata = { startOffset: `${Math.floor(a)}s`, endOffset: `${Math.ceil(b)}s` };
-  return ask({ key, models: models?.big, parts: [file, { text }], onObject, video: true, low: true });
+  const clip = { ...file, videoMetadata: { startOffset: `${Math.floor(a)}s`, endOffset: `${Math.ceil(b)}s` } };
+  const read = { ...file, mediaProcessing: 'AGENTIC' };
+  const quick = models?.small || [];
+  const best = (models?.big || []).filter((m) => !quick.slice(0, 1).includes(m));
+  const plans = [
+    ...[quick[0], best[0]].filter(Boolean).map((model) => ({ model, parts: [read, { text }], note: '正在拿逐字稿', patience: 60000 })),
+    ...[best[0] || quick[0], quick[0]].filter(Boolean).map((model) => ({ model, parts: [clip, { text }], low: true, note: '改成從頭聽，要一兩分鐘', patience: 150000 })),
+  ];
+  const feed = lineScanner(onLine);
+  const r = await ask({ key, plans, parts: [file, { text }], onText: feed, onTry });
+  if (!r.cut) feed('\n'); // 最後一行補上換行，才會被拆出來
+  return r;
 }
 
 /** 认出图片里的文字 */
@@ -279,20 +314,7 @@ For every sentence output {"i":number,"zh":"中文翻譯","w":[["surface","base"
 ${WORDS(min)}
 
 ${list.map((x, i) => `${i}. ${x}`).join('\n')}`;
-  return ask({ key, models: models?.big, parts: [{ text }], onObject });
-}
-
-/** 把零碎字幕整理成完整句子，时间跟着原字幕走 */
-export function tidy({ key, models, caps, min, onObject }) {
-  const text = `These are numbered caption fragments from one video, in order. They may be auto-generated: unpunctuated and cut mid-sentence.
-Join them into complete sentences for a Chinese-speaking learner. Keep the speaker's words; only add punctuation and capitals, and fix obvious recognition errors.
-${RULES}
-Each object: {"a":first fragment number,"b":last fragment number,"x":"the sentence","zh":"中文翻譯","w":[["surface","base","reading","level","pos","meaning"]]}
-- Use every fragment once, in order. If two sentences share a fragment, both may name it. At most about 12 seconds of speech per sentence.
-${WORDS(min)}
-
-${caps.map((c, i) => `${i}|${c.x}`).join('\n')}`;
-  return ask({ key, models: models?.big, parts: [{ text }], onObject });
+  return ask({ key, models: models?.small, parts: [{ text }], onObject });
 }
 
 const CARD = `- base: dictionary form. rd: English → IPA without slashes; Japanese → hiragana; Korean → Revised Romanization.

@@ -48,7 +48,9 @@ const I = {
 
 // ── 資料 ──
 const DB = { src: new Map(), word: new Map() };
-const SET = { key: '', models: null, min: { en: 'B1', ja: 'N2', ko: '3級' }, times: 1, auto: false, rate: 1, zh: true, pal: '', ...store.readSettings() };
+const SET = { key: '', models: null, min: { en: 'B1', ja: 'N2', ko: '3級' }, times: 1, auto: false, rate: 1, zh: true, pal: '', size: 'm', ...store.readSettings() };
+const applySize = () => (document.documentElement.dataset.size = SET.size);
+applySize();
 const keepSet = () => store.saveSettings(SET);
 const full = () => toast('這台裝置存不下了，請先刪掉一些素材。');
 const saveSrc = (s) => (DB.src.set(s.id, s), (s.updated = Date.now()), store.put('src', s).catch(full));
@@ -60,7 +62,7 @@ const dueList = () => words().filter((w) => srs.isDue(w)).sort((a, b) => !a.reps
 const name = (l) => T.LANGS[l]?.name || '外文';
 const mon = (w) => monster(w.lang, w.w, srs.stage(w), w.reps > 0 && srs.stage(w) === 0);
 const GROWN = ['蛋', '剛孵化', '長大了', '最終進化'];
-const status = (w) => `${GROWN[srs.stage(w)]}・${w.reps ? srs.STAGES[srs.stage(w)] : '新單字'}`;
+const stageText = (w) => `${GROWN[srs.stage(w)]}・${w.reps ? srs.STAGES[srs.stage(w)] : '新單字'}`;
 const inDays = (n) => (n <= 0 ? '今天' : n === 1 ? '明天' : `${n} 天後`);
 const when = (due) => {
   const n = srs.daysBetween(Date.now(), due);
@@ -114,8 +116,7 @@ const G = {
   prev: () => player?.step(-1),
   next: () => player?.step(1),
   toggle: () => player?.toggle(),
-  times: (b) => ((SET.times = +b.dataset.n), keepSet(), (player.times = SET.times), syncCtl()),
-  auto: () => ((SET.auto = player.auto = !player.auto), keepSet(), syncCtl()),
+  auto: () => ((SET.auto = player.auto = !player.auto), keepSet(), syncCtl(), toast(player.auto ? '播完會自動接下一句' : '播完一句就停')),
   say: (b) => speak(b.dataset.text, b.dataset.lang, 1, (why) => why === 'novoice' ? toast(`這台裝置沒有${name(b.dataset.lang)}語音`) : why === 'none' && toast('這個瀏覽器不能朗讀')),
   shutDlg: () => dlg.close(),
 };
@@ -133,7 +134,11 @@ document.addEventListener('submit', (e) => {
 });
 document.addEventListener('change', (e) => {
   const k = e.target.dataset.change;
-  if (k === 'rate') {
+  if (k === 'times') {
+    SET.times = +e.target.value;
+    keepSet();
+    if (player) player.times = SET.times;
+  } else if (k === 'rate') {
     SET.rate = +e.target.value;
     keepSet();
     player?.setRate(SET.rate);
@@ -168,14 +173,14 @@ const sure = (text, yes, on) =>
 
 // ── 播放列 ──
 const ctlHTML = () => `<div class="ctl">
-  <div class="grp"><button class="ico" data-do="prev" aria-label="上一句">${I.prev}</button><button class="btn pri play" data-do="toggle" aria-label="播放">${I.play}</button><button class="ico" data-do="next" aria-label="下一句">${I.next}</button></div>
-  <label class="grp"><span hidden>速度</span><select data-change="rate" id="rate" aria-label="倍速">${[0.5, 0.75, 1, 1.25, 1.5, 2].map((r) => `<option value="${r}" ${r === SET.rate ? 'selected' : ''}>${r} 倍</option>`).join('')}</select></label>
-  <div class="grp"><div class="seg" role="radiogroup" aria-label="每句播幾次">${[[1, '一次'], [3, '三次'], [0, '循環']].map(([n, t]) => `<button role="radio" data-do="times" data-n="${n}">${t}</button>`).join('')}</div>
-  <button class="tog" data-do="auto">自動下一句</button></div>
+  <button class="ico" data-do="prev" aria-label="上一句">${I.prev}</button><button class="btn pri play" data-do="toggle" aria-label="播放">${I.play}</button><button class="ico" data-do="next" aria-label="下一句">${I.next}</button>
+  <select data-change="times" id="times" aria-label="每句播幾次">${[[1, '1 次'], [3, '3 次'], [0, '循環']].map(([n, t]) => `<option value="${n}">${t}</option>`).join('')}</select>
+  <button class="tog" data-do="auto" aria-label="播完自動接下一句">自動</button>
+  <select data-change="rate" id="rate" aria-label="倍速">${[0.5, 0.75, 1, 1.25, 1.5, 2].map((r) => `<option value="${r}" ${r === SET.rate ? 'selected' : ''}>${r} 倍</option>`).join('')}</select>
 </div>`;
 function syncCtl() {
   if (!player) return;
-  $$('[data-do=times]').forEach((b) => b.setAttribute('aria-checked', +b.dataset.n === player.times));
+  if ($('#times')) $('#times').value = player.times;
   $$('[data-do=auto]').forEach((b) => b.setAttribute('aria-pressed', player.auto));
   $$('.play').forEach((b) => ((b.innerHTML = player.playing ? I.pause : I.play), b.setAttribute('aria-label', player.playing ? '暫停' : '播放')));
 }
@@ -410,11 +415,11 @@ async function fill(list) {
   }
 }
 
-// ══ AI 幫一段素材寫逐字稿、認字、翻譯、挑生字 ══
-const CHUNK = 300; // 影片每 5 分鐘一段
-const jobs = new Map();
+// ══ AI 在背後做的事：第一步拿到原文，第二步加中文、挑生字 ══
+const CHUNK = 600; // 影片每 10 分鐘問一次
+const GROUP = 25; // 中文和生字一次補 25 句
+const jobs = new Map(); // 「素材/段」或「素材/段#組」→ { run, note, since } 或 { err, code, said }
 const videoParts = (dur) => {
-  if (!dur) return [{ a: 0, b: CHUNK, st: 'raw', s: [] }];
   const n = Math.max(1, Math.ceil((dur - 60) / CHUNK));
   return Array.from({ length: n }, (_, k) => ({ a: k * CHUNK, b: k === n - 1 ? Math.ceil(dur) : (k + 1) * CHUNK, st: 'raw', s: [] }));
 };
@@ -424,69 +429,105 @@ const cleanWords = (list, x, lang) =>
     .slice(0, 8)
     .map((a) => [str(a[0]), str(a[1]) || str(a[0]), str(a[2]), T.level(lang, a[3]), str(a[4], 6), str(a[5], 60)]);
 
+/** 失敗時記下原因；如果只是太密，過一會兒自己再來，最多三次 */
+function fail(id, e, tell, tries = 0) {
+  const j = { err: ai.explain(e), code: e.code, said: e.detail, tries };
+  jobs.set(id, j);
+  if (e.code === 'rate' && tries < 3) {
+    j.err = `Google 說問得太快了，${e.retry || 30} 秒後自動繼續。`;
+    setTimeout(() => {
+      if (jobs.get(id) !== j) return;
+      jobs.set(id, { tries: tries + 1, again: true });
+      tell();
+    }, (e.retry || 30) * 1000);
+  }
+}
+const idle = (id) => !jobs.has(id) || jobs.get(id).again; // 沒在做、也沒卡住，可以開始
+
+/** 第一步：影片寫逐字稿、圖片認字 */
 async function runPart(src, pi) {
   const id = src.id + '/' + pi;
   const p = src.parts[pi];
-  if (!p || jobs.get(id)?.run) return;
-  const opt = { ...ai.keys(SET), min: SET.min };
-  const old = p.s;
-  const got = [];
+  if (!p || !idle(id)) return;
+  const tries = jobs.get(id)?.tries;
+  const job = { run: true, since: Date.now(), note: '' };
+  jobs.set(id, job);
   const tell = () => watch?.(src, pi);
-  const add = (o, time) => {
-    const x = str(o.x, 800);
-    if (!x) return;
-    if (!src.lang || (pi === 0 && got.length < 6)) src.lang = T.detectLang([...got.map((s) => s.x), x].join(' '));
-    got.push({ x, zh: str(o.zh, 800), w: cleanWords(o.w, x, src.lang), ...time });
-    p.s = got;
-    tell();
-  };
-  jobs.set(id, { run: true });
   tell();
+  const opt = { ...ai.keys(SET), min: SET.min, onTry: (t) => ((job.note = t), tell()) };
   try {
     if (p.img) {
-      await ai.readImage({ ...opt, mime: 'image/jpeg', data: await base64(p.img), onObject: (o) => add(o) });
-      delete p.img;
-    } else if (p.cap) {
-      await ai.tidy({
-        ...opt, caps: p.cap,
+      const got = [];
+      await ai.readImage({
+        ...opt, mime: 'image/jpeg', data: await base64(p.img),
         onObject(o) {
-          const a = p.cap[+o.a];
-          const b = p.cap[+o.b] || a;
-          if (a) add(o, { t: a.t, e: b.e });
-        },
-      });
-      if (!got.length) throw new ai.AIError('empty');
-    } else if (src.type === 'yt') {
-      let shift = null;
-      await ai.transcribe({
-        ...opt, vid: src.vid, a: p.a, b: p.b,
-        onObject(o) {
-          const t = T.secs(o.t);
-          if (!(t >= 0)) return;
-          shift ??= p.a > 0 && t < p.a - 3 ? p.a : 0; // 有時會從這一段開頭重新算時間，換算回來
-          if (t + shift < p.a - 5 || t + shift > p.b + 5) return;
-          add(o, { t: t + shift, e: T.secs(o.e) + shift });
-        },
-      });
-      got.sort((a, b) => a.t - b.t);
-      T.fixTimes(got);
-    } else {
-      await ai.annotate({
-        ...opt, list: p.s.map((s) => s.x),
-        onObject(o) {
-          const s = p.s[+o.i];
-          if (!s) return;
-          s.zh = str(o.zh, 800);
-          s.w = cleanWords(o.w, s.x, src.lang);
+          const x = str(o.x, 800);
+          if (!x) return;
+          if (!src.lang || got.length < 6) src.lang = T.detectLang([...got.map((s) => s.x), x].join(' '));
+          got.push({ x, zh: str(o.zh, 800), w: cleanWords(o.w, x, src.lang) });
+          p.s = got;
           tell();
         },
       });
+      delete p.img;
+      p.st = 'ok';
+    } else {
+      for (let round = 0; round < 6; round++) {
+        const had = p.s.length;
+        const from = had ? p.s[had - 1].t : p.a; // 上次寫到一半，就從斷掉的地方接著寫
+        let shift = null;
+        const r = await ai.transcribe({
+          ...opt, vid: src.vid, a: from, b: p.b,
+          onLine(t, x) {
+            shift ??= from > 5 && t < from - 5 ? from : 0; // 有時會從這一段開頭重新算時間，換算回來
+            const at = t + shift;
+            const last = p.s[p.s.length - 1];
+            if (at < p.a - 3 || at > p.b + 5 || (last && (at < last.t || (at === last.t && T.norm(x) === T.norm(last.x))))) return;
+            if (last) last.e = Math.max(last.t + 0.8, at);
+            p.s.push({ t: at, e: at + Math.max(2, x.length * 0.07), x: str(x, 800) });
+            if (p.s.length < 8 && pi === 0) src.lang = T.detectLang(p.s.map((s) => s.x).join(' '));
+            tell();
+          },
+        });
+        const last = p.s[p.s.length - 1];
+        if (!r.cut || p.s.length === had || last.t > p.b - 20) break;
+      }
+      T.fixTimes(p.s);
+      p.st = p.s.length ? 'plain' : 'ok';
     }
-    p.st = 'ok';
     jobs.delete(id);
   } catch (e) {
-    if (got.length < 2 && old.length) p.s = old;
-    jobs.set(id, { err: ai.explain(e), code: e.code, said: e.detail });
+    fail(id, e, tell, tries);
+  }
+  await saveSrc(src);
+  tell();
+}
+
+/** 第二步：給一組句子加中文、挑生字 */
+async function runWords(src, pi, g) {
+  const id = `${src.id}/${pi}#${g}`;
+  const p = src.parts[pi];
+  const list = p.s.slice(g * GROUP, (g + 1) * GROUP);
+  const tries = jobs.get(id)?.tries;
+  jobs.set(id, { run: true, since: Date.now() });
+  const tell = () => watch?.(src, pi, g);
+  tell();
+  try {
+    await ai.annotate({
+      ...ai.keys(SET), min: SET.min, list: list.map((s) => s.x),
+      onObject(o) {
+        const s = list[+o.i];
+        if (!s || !str(o.zh)) return;
+        s.zh = str(o.zh, 800);
+        s.w = cleanWords(o.w, s.x, src.lang);
+        tell();
+      },
+    });
+    list.forEach((s) => (s.zh ??= '')); // AI 漏掉的就算了，免得一直重問
+    jobs.delete(id);
+    if (p.st === 'plain' && p.s.every((s) => s.zh !== undefined)) p.st = 'ok';
+  } catch (e) {
+    fail(id, e, tell, tries);
   }
   await saveSrc(src);
   tell();
@@ -497,9 +538,9 @@ function reader(id) {
   const src = DB.src.get(id);
   if (!src) return location.replace('#/');
   const yt = src.type === 'yt';
-  let pi = 0;
+  let pi = 0; // 文章、書籍、圖片一次看一頁；影片是整部接成一長條
   let flat = [];
-  let cur = null; // 點開的字：{ si, a, b, sf, item, word, busy, err }
+  let cur = null; // 點開的字：{ p, si, a, b, sf, item, word, busy, err }
   let alive = true; // 換到別頁就變成假，晚到的結果不能再畫到畫面上
   document.body.className = 'reading' + (SET.zh ? '' : ' nozh');
   app.innerHTML = `<div class="reader ${yt ? '' : 'plain'}">
@@ -508,13 +549,18 @@ function reader(id) {
       ${yt ? '<div class="screen" id="screen"></div>' : ''}${ctlHTML()}
       <aside id="sheet" hidden aria-live="polite"></aside>
     </div>
-    <div class="text"><div class="chips" id="chips" role="group" aria-label="段落"></div><div class="state" id="state"></div><div class="lines" id="lines"></div></div>
+    <div class="text"><div class="chips" id="chips" role="group" aria-label="頁"></div><div class="state" id="state"></div><div class="lines" id="lines"></div><div class="state" id="more"></div></div>
   </div>`;
   newPlayer({ index });
 
   const part = () => src.parts[pi];
   const can = (p) => (p.st === 'raw' ? ai.hears(SET) : ai.ready(SET)); // 影片只有 Gemini 能直接聽
-  const line = (si) => $(`.line[data-i="${si}"]`);
+  const shown = () => (yt ? src.parts.map((_, k) => k) : src.parts[pi] ? [pi] : []);
+  const line = (p, si) => $(`.line[data-p="${p}"][data-i="${si}"]`);
+  const at = (b) => {
+    const l = b.closest('.line');
+    return [+l.dataset.p, +l.dataset.i];
+  };
 
   function load() {
     const was = player.items[player.i];
@@ -525,17 +571,18 @@ function reader(id) {
   function index(i) {
     const f = flat[i];
     if (!f) return;
-    if (f.pi !== pi) {
+    if (!yt && f.pi !== pi) {
       pi = f.pi;
       paint();
     }
     $$('.line.on').forEach((n) => n.classList.remove('on'));
-    const el = line(f.si);
+    const el = line(f.pi, f.si);
     el?.classList.add('on');
     el?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    want();
   }
 
-  // ── 畫句子 ──
+  // ── 畫句子：25 句一組，看不到的組瀏覽器不用算，一小時的影片也滑得動 ──
   let saved = [];
   function xHTML(s) {
     const cands = [
@@ -547,104 +594,196 @@ function reader(id) {
       .map((p) => (p.word ? `<span class="tk ${p.mark?.cls || ''}" data-a="${p.a}" data-b="${p.b}"${p.mark?.id ? ` data-id="${p.mark.id}"` : ''}${p.mark?.k ? ` data-k="${p.mark.k}"` : ''}>${esc(p.text)}</span>` : esc(p.text)))
       .join('');
   }
-  const lineHTML = (s, i) => `<div class="line" data-i="${i}"><button class="ts" data-do="line" aria-label="播放第 ${i + 1} 句">${s.t >= 0 ? T.mmss(s.t) : I.play}</button><div><p class="x" lang="${src.lang}">${xHTML(s)}</p>${s.zh ? `<p class="zh">${esc(s.zh)}</p>` : ''}</div></div>`;
-
+  const lineHTML = (k, i) => {
+    const s = src.parts[k].s[i];
+    return `<div class="line" data-p="${k}" data-i="${i}"><button class="ts" data-do="line" aria-label="播放第 ${i + 1} 句">${s.t >= 0 ? T.mmss(s.t) : I.play}</button><div><p class="x" lang="${src.lang}">${xHTML(s)}</p>${s.zh ? `<p class="zh">${esc(s.zh)}</p>` : ''}</div></div>`;
+  };
+  function grpInner(k, g) {
+    const n = src.parts[k].s.length;
+    const j = jobs.get(`${src.id}/${k}#${g}`);
+    let h = j?.err ? `<p class="gnote">這幾句的中文還沒補上。${esc(j.err)} <button class="link" data-do="redoGrp" data-p="${k}" data-g="${g}">再試一次</button></p>` : '';
+    for (let i = g * GROUP; i < Math.min(n, (g + 1) * GROUP); i++) h += lineHTML(k, i);
+    return h;
+  }
+  const seen = new Set(); // 現在畫面上看得到哪幾組
+  const io = new IntersectionObserver((es) => {
+    for (const e of es) {
+      const key = e.target.dataset.p + '#' + e.target.dataset.g;
+      e.isIntersecting ? seen.add(key) : seen.delete(key);
+    }
+    want();
+  }, { rootMargin: '300px' });
+  function addGrp(k, g) {
+    const el = document.createElement('section');
+    el.className = 'grp';
+    el.dataset.p = k;
+    el.dataset.g = g;
+    el.innerHTML = grpInner(k, g);
+    $('#lines').append(el);
+    io.observe(el);
+  }
+  const grp = (k, g) => $(`.grp[data-p="${k}"][data-g="${g}"]`);
   function paintLines() {
     saved = words().filter((w) => w.lang === src.lang);
-    $('#lines').innerHTML = (part()?.s || []).map(lineHTML).join('');
-    const f = flat[player.i];
-    if (f?.pi === pi) line(f.si)?.classList.add('on');
-    markSel();
+    io.disconnect();
+    seen.clear();
+    $('#lines').replaceChildren();
+    for (const k of shown()) for (let g = 0; g * GROUP < src.parts[k].s.length; g++) addGrp(k, g);
+    remark();
   }
-  function markSel() {
+  /** 只把新寫出來的句子接到後面 */
+  function grow() {
+    for (const k of shown()) {
+      const n = src.parts[k].s.length;
+      let have = $$(`.line[data-p="${k}"]`).length;
+      if (have > n) return paintLines();
+      for (; have < n; have++) {
+        const g = Math.floor(have / GROUP);
+        const el = grp(k, g);
+        el ? el.insertAdjacentHTML('beforeend', lineHTML(k, have)) : addGrp(k, g);
+        if (!el) have = Math.min(n, (g + 1) * GROUP) - 1;
+      }
+    }
+  }
+  function paintGrp(k, g) {
+    const el = grp(k, g);
+    if (el) el.innerHTML = grpInner(k, g);
+    remark();
+  }
+  /** 存了或刪了一個字，只重畫有這個字的句子 */
+  function repaintWord(w) {
+    saved = words().filter((k) => k.lang === src.lang);
+    for (const k of shown())
+      src.parts[k].s.forEach((s, i) => {
+        if ([w.sf, w.w].some((v) => T.findWord(s.x, v, src.lang) >= 0)) {
+          const x = $('.x', line(k, i) || undefined);
+          if (x && line(k, i)) x.innerHTML = xHTML(s);
+        }
+      });
+    remark();
+  }
+  function remark() {
+    const f = flat[player.i];
+    if (f && player.playing) line(f.pi, f.si)?.classList.add('on');
     $$('.sel').forEach((n) => n.classList.remove('sel'));
-    if (cur) $$('.tk', line(cur.si) || undefined).forEach((n) => +n.dataset.a >= cur.a && +n.dataset.b <= cur.b && n.classList.add('sel'));
+    const l = cur && line(cur.p, cur.si);
+    if (l) $$('.tk', l).forEach((n) => +n.dataset.a >= cur.a && +n.dataset.b <= cur.b && n.classList.add('sel'));
   }
 
-  // ── 這一段的狀態 ──
-  const label = (p, k) => (yt ? T.mmss(p.a) + '–' + T.mmss(p.b) : p.page ? `第 ${p.page} 頁` : `第 ${k + 1} ${src.type === 'img' ? '張' : '頁'}`);
-  function picksHTML(p) {
-    const seen = new Set();
+  // ── 現在做到哪裡 ──
+  const label = (p, k) => (p.page ? `第 ${p.page} 頁` : `第 ${k + 1} ${src.type === 'img' ? '張' : '頁'}`);
+  function picksHTML() {
+    const dup = new Set();
     const list = [];
-    p.s.forEach((s, si) => (s.w || []).forEach((a, n) => {
-      const k = T.norm(a[1]);
-      if (seen.has(k) || !(okLevel(src.lang, a[3]) || !a[3])) return;
-      seen.add(k);
-      list.push({ a, si, n, had: saved.some((w) => T.norm(w.w) === k) });
-    }));
+    for (const k of shown())
+      src.parts[k].s.forEach((s, si) => (s.w || []).forEach((a, n) => {
+        const w = T.norm(a[1]);
+        if (dup.has(w) || !(okLevel(src.lang, a[3]) || !a[3])) return;
+        dup.add(w);
+        list.push({ a, k, si, n, had: saved.some((v) => T.norm(v.w) === w) });
+      }));
     if (!list.length) return '';
     const left = list.filter((l) => !l.had).length;
     const was = $('.picks')?.open;
-    return `<details class="picks" ${was ? 'open' : ''}><summary>這一段有 ${list.length} 個 ${esc(SET.min[src.lang] || '')} 以上的字</summary><ul>${list
-      .map((l) => `<li><span><b lang="${src.lang}">${esc(l.a[1])}</b>${lvTag(l.a[3])} ${esc(l.a[5])}</span>${l.had ? '<span class="sub">已經有了</span>' : `<button class="btn small" data-do="pick" data-si="${l.si}" data-n="${l.n}">存</button>`}</li>`)
-      .join('')}</ul>${left > 1 ? `<button class="btn small all" data-do="pickAll">全部存起來（${left} 顆蛋）</button>` : ''}</details>`;
+    return `<details class="picks" ${was ? 'open' : ''}><summary>挑出 ${list.length} 個 ${esc(SET.min[src.lang] || '')} 以上的字</summary><ul>${list.slice(0, 80)
+      .map((l) => `<li><span><b lang="${src.lang}">${esc(l.a[1])}</b>${lvTag(l.a[3])} ${esc(l.a[5])}</span>${l.had ? '<span class="sub">已經有了</span>' : `<button class="btn small" data-do="pick" data-p="${l.k}" data-si="${l.si}" data-n="${l.n}">存</button>`}</li>`)
+      .join('')}</ul>${left > 1 && left <= 30 ? `<button class="btn small all" data-do="pickAll">全部存起來（${left} 顆蛋）</button>` : ''}</details>`;
   }
-  function stateHTML() {
-    const p = part();
-    const loading = (t) => `<div class="note"><p class="load"><span class="hop">${monster('ja', 'busy', 1)}</span>${t}</p></div>`;
-    if (!p) return player.fail ? `<div class="note"><p>${esc(player.fail)}</p><div class="row"><button class="btn small" data-do="paste">貼上逐字稿</button></div></div>` : loading('正在打開影片…');
-    const job = jobs.get(src.id + '/' + pi);
-    const none = !p.s.length;
-    const paste = yt ? '<button class="btn small" data-do="paste">貼上逐字稿</button>' : '';
-    if (job?.run) return loading(p.img ? '正在認字…' : yt && !p.cap ? `正在聽 ${label(p)}${none ? '，大約要一分鐘' : `，寫出 ${p.s.length} 句了`}` : '正在翻譯、挑生字…');
-    if (job?.err) return `<div class="note"><p class="warn">${esc(job.err)}</p>${job.said ? `<p class="sub">Google 的回覆：${esc(job.said)}</p>` : ''}<div class="row"><button class="btn small pri" data-do="again">再試一次</button>${job.code === 'key' || job.code === 'model' ? '<a class="btn small" href="#/set">去設定</a>' : ''}${none ? paste : ''}</div></div>`;
-    if (p.st !== 'ok' && !can(p))
-      return `<div class="note"><p>${ai.trial() ? '試玩版不能直接聽影片，請貼上 YouTube 自己的逐字稿。' : p.st === 'raw' ? '還沒有逐字稿。填好金鑰就會自動寫；也可以貼上 YouTube 自己的逐字稿。' : p.st === 'img' ? '要填好金鑰，才能認出圖片裡的字。' : '填好金鑰，就會自動加上中文、挑出生字。'}</p><div class="row">${ai.trial() ? '' : '<a class="btn small pri" href="#/set">去填金鑰</a>'}${p.st === 'raw' ? paste : ''}</div></div>`;
-    if (p.st === 'ok' && none) return `<div class="note"><p>${yt ? '這一段沒有人說話。' : '這一頁沒有文字。'}</p></div>`;
-    return picksHTML(p);
+  const loading = (t, since) => `<div class="note"><p class="load"><span class="hop">${monster('ja', 'busy', 1)}</span><span>${t}${since ? `<span class="sub" data-since="${since}"></span>` : ''}</span></p></div>`;
+  const paste = '<button class="btn small" data-do="paste">貼上逐字稿</button>';
+  function jobHTML(k) {
+    const p = src.parts[k];
+    const j = jobs.get(src.id + '/' + k);
+    if (j?.run) return loading(p.img ? '正在認字…' : `${j.note || '正在拿逐字稿'}${p.a || p.s.length ? `，寫到 ${T.mmss(p.s.length ? p.s[p.s.length - 1].t : p.a)}` : ''}`, j.since);
+    if (j?.err) return `<div class="note"><p class="warn">${esc(j.err)}</p>${j.said ? `<p class="sub">Google 的回覆：${esc(j.said)}</p>` : ''}<div class="row"><button class="btn small pri" data-do="again" data-p="${k}">再試一次</button>${j.code === 'key' || j.code === 'model' ? '<a class="btn small" href="#/set">去設定</a>' : ''}${yt ? paste : ''}</div></div>`;
+    if ((p.st === 'raw' || p.st === 'img') && !can(p))
+      return `<div class="note"><p>${ai.trial() ? '試玩版不能直接聽影片，請貼上 YouTube 自己的逐字稿。' : yt ? '還沒有逐字稿。填好金鑰就會自動寫；也可以貼上 YouTube 自己的逐字稿。' : '要填好金鑰，才能認出圖片裡的字。'}</p><div class="row">${ai.trial() ? '' : '<a class="btn small pri" href="#/set">去填金鑰</a>'}${yt ? paste : ''}</div></div>`;
+    return '';
   }
+  function status() {
+    const top = $('#state');
+    const more = $('#more');
+    const any = shown().some((k) => src.parts[k].s.length);
+    let t = '';
+    let m = '';
+    if (!src.parts.length) t = loading('正在打開影片…');
+    else {
+      const k = yt ? src.parts.findIndex((p) => p.st === 'raw') : pi;
+      const h = k >= 0 ? jobHTML(k) : '';
+      any ? (m = h) : (t = h);
+      if (any) {
+        t = picksHTML();
+        if (!ai.ready(SET) && shown().some((q) => src.parts[q].st === 'plain')) t += `<div class="note"><p>${ai.trial() ? '現在連不上 Claude，所以沒有中文。' : '填好金鑰，就會自動加上中文、挑出生字。'}</p>${ai.trial() ? '' : '<div class="row"><a class="btn small pri" href="#/set">去填金鑰</a></div>'}</div>`;
+        else if ([...jobs].some(([q, j]) => j.run && q.startsWith(src.id + '/') && q.includes('#')) && !t) t = '<p class="gnote">正在補上中文和生字…</p>';
+      } else if (!h && src.parts.every((p) => p.st === 'ok')) t = `<div class="note"><p>${yt ? '這部影片裡沒聽到有人說話。' : '這一頁沒有文字。'}</p>${yt ? `<div class="row">${paste}</div>` : ''}</div>`;
+    }
+    if (top.innerHTML !== t) top.innerHTML = t;
+    if (more.innerHTML !== m) more.innerHTML = m;
+    tick();
+  }
+  const tick = () => $$('[data-since]').forEach((n) => (n.textContent = `（${Math.round((Date.now() - n.dataset.since) / 1000)} 秒）`));
+  const clock = setInterval(tick, 1000);
+
   function paint() {
-    saved = words().filter((w) => w.lang === src.lang);
-    $('#chips').innerHTML = src.parts.length > 1 ? src.parts.map((p, k) => `<button data-do="part" data-k="${k}" class="${k === pi ? 'on' : ''}">${label(p, k)}</button>`).join('') : '';
-    $('#chips').hidden = src.parts.length < 2;
-    $('#state').innerHTML = stateHTML();
+    $('#chips').hidden = yt || src.parts.length < 2;
+    $('#chips').innerHTML = $('#chips').hidden ? '' : src.parts.map((p, k) => `<button data-do="part" data-k="${k}" class="${k === pi ? 'on' : ''}">${label(p, k)}</button>`).join('');
     paintLines();
-  }
-  function open(k) {
-    pi = k;
-    shut();
-    paint();
-    const p = part();
-    if (p && p.st !== 'ok' && can(p) && !jobs.get(src.id + '/' + pi)) runPart(src, pi);
+    status();
+    want();
   }
 
+  /** 該叫 AI 做事了嗎：逐字稿一段一段往下寫；中文只補看得到的地方 */
+  function want() {
+    if (!alive || !src.parts.length) return;
+    const k = yt ? src.parts.findIndex((p) => p.st === 'raw') : part()?.st === 'img' ? pi : -1;
+    if (k >= 0 && can(src.parts[k]) && idle(src.id + '/' + k)) runPart(src, k);
+    if (!ai.ready(SET) || [...jobs].some(([q, j]) => j.run && q.startsWith(src.id + '/') && q.includes('#'))) return;
+    const f = player.playing && flat[player.i];
+    const near = [...seen].map((q) => q.split('#').map(Number)).sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+    for (const [p, g] of [...(f ? [[f.pi, Math.floor(f.si / GROUP)]] : []), ...near]) {
+      const q = src.parts[p];
+      if (!q || (q.st === 'raw' && (g + 1) * GROUP > q.s.length)) continue; // 這組還沒寫滿，等一下
+      if (idle(`${src.id}/${p}#${g}`) && q.s.slice(g * GROUP, (g + 1) * GROUP).some((s) => s.zh === undefined)) return void runWords(src, p, g);
+    }
+  }
+
+  const dirty = new Set();
   let soon = 0;
-  watch = (s, k) => {
-    if (!alive || s !== src || soon) return;
-    soon = requestAnimationFrame(() => {
+  watch = (s, k, g) => {
+    if (!alive || s !== src) return;
+    dirty.add(g === undefined ? 'part' : `${k}#${g}`);
+    soon ||= requestAnimationFrame(() => {
       soon = 0;
       if (!alive) return;
       load();
-      if (k !== pi) return;
       $('#title').lang = src.lang || 'ja';
-      $('#state').innerHTML = stateHTML();
-      const box = $('#lines');
-      const list = part().s;
-      const run = jobs.get(src.id + '/' + pi)?.run;
-      if (run && box.children.length < list.length && list.every((q) => q.zh !== undefined)) list.slice(box.children.length).forEach((q, n) => box.insertAdjacentHTML('beforeend', lineHTML(q, box.children.length)));
-      else paintLines();
+      if (dirty.has('part')) grow();
+      for (const d of dirty) if (d !== 'part') paintGrp(...d.split('#').map(Number));
+      dirty.clear();
+      status();
+      want();
     });
   };
 
   // ── 點開一個字 ──
-  function openAt(si, a, b, id, k) {
-    const s = part().s[si];
+  function openAt(p, si, a, b, id, k) {
+    const s = src.parts[p].s[si];
     const sf = s.x.slice(a, b);
-    cur = { si, a, b, sf };
+    cur = { p, si, a, b, sf };
     cur.word = id ? DB.word.get(id) : saved.find((w) => T.norm(w.sf) === T.norm(sf) || T.norm(w.w) === T.norm(sf));
     if (!cur.word) {
       const w = k?.[0] === 'w' ? s.w[+k.slice(1)] : null;
-      cur.item = w ? { sf: w[0], base: w[1], rd: w[2], lv: w[3], pos: w[4], zh: w[5], note: '' } : k?.[0] === 'q' ? s.q[+k.slice(1)] : (s.q || []).find((q) => q.sf === sf);
+      cur.item = w ? fromW(w) : k?.[0] === 'q' ? s.q[+k.slice(1)] : (s.q || []).find((q) => q.sf === sf);
     }
-    markSel();
+    remark();
     sheet();
-    if (innerWidth < 860) line(si).scrollIntoView({ block: 'start' });
+    if (innerWidth < 860) line(p, si).scrollIntoView({ block: 'start' });
     if (!cur.word && !cur.item) find();
   }
   function shut() {
     cur = null;
     $('#sheet').hidden = true;
-    markSel();
+    remark();
   }
   function sheet(pop) {
     const box = $('#sheet');
@@ -661,14 +800,14 @@ function reader(id) {
       ${cur.err ? `<p class="${cur.err === 'key' ? '' : 'warn'}" style="margin-top:8px">${cur.err !== 'key' ? esc(cur.err) : ai.trial() ? '現在連不上 Claude，先自己寫意思：' : '填好 Gemini 金鑰，點字就會自動出現意思。也可以自己寫：'}</p><input type="text" id="mine" placeholder="自己寫中文意思" aria-label="中文意思" style="margin-top:10px">` : ''}
       <div class="row">${
         cur.word
-          ? `<span class="sub">${status(cur.word)}，${when(cur.word.due)}複習</span><a class="btn small" href="#/w/${cur.word.id}">看記憶曲線</a><button class="btn small bad" data-do="drop">刪除</button>`
+          ? `<span class="sub">${stageText(cur.word)}，${when(cur.word.due)}複習</span><a class="btn small" href="#/w/${cur.word.id}">看記憶曲線</a><button class="btn small bad" data-do="drop">刪除</button>`
           : cur.busy ? '' : `<button class="btn pri" data-do="save">存起來，換一顆蛋</button>${cur.err ? (cur.err === 'key' && !ai.trial() ? '<a class="btn" href="#/set">去填金鑰</a>' : '<button class="btn" data-do="find">再查一次</button>') : ''}`
       }</div>
       ${cur.word ? '' : '<div class="row ext"><button class="link" data-do="ext" data-d="-1">連前一個字</button><button class="link" data-do="ext" data-d="1">連後一個字</button></div>'}`;
   }
   async function find() {
     const me = cur;
-    const s = part().s[me.si];
+    const s = src.parts[me.p].s[me.si];
     if (!ai.ready(SET)) {
       me.err = 'key';
       return sheet();
@@ -692,7 +831,7 @@ function reader(id) {
       me.item = item;
       me.word = saved.find((w) => T.norm(w.w) === T.norm(item.base));
       me.busy = false;
-      paintLines();
+      repaintWord({ sf, w: sf });
       sheet();
     } catch (e) {
       me.busy = false;
@@ -700,75 +839,83 @@ function reader(id) {
       if (cur === me && alive) sheet();
     }
   }
-  function addWord(si, it) {
-    const s = part().s[si];
+  function addWord(p, si, it) {
+    const s = src.parts[p].s[si];
     const had = saved.find((w) => T.norm(w.w) === T.norm(it.base));
     if (had) return had;
-    const w = saveWord({ id: store.newId(), lang: src.lang, w: it.base, sf: it.sf, rd: it.rd || '', lv: it.lv || '', pos: it.pos || '', zh: it.zh, note: it.note || '', src: src.id, pi, si, x: s.x, xz: s.zh || '', vid: yt ? src.vid : null, t: s.t, e: s.e, created: Date.now(), ...srs.fresh() });
+    const w = saveWord({ id: store.newId(), lang: src.lang, w: it.base, sf: it.sf, rd: it.rd || '', lv: it.lv || '', pos: it.pos || '', zh: it.zh, note: it.note || '', src: src.id, pi: p, si, x: s.x, xz: s.zh || '', vid: yt ? src.vid : null, t: s.t, e: s.e, created: Date.now(), ...srs.fresh() });
     saved.push(w);
     navigator.storage?.persist?.();
+    repaintWord(w);
     return w;
   }
-  const fromW = (a) => ({ sf: a[0], base: a[1], rd: a[2], lv: a[3], pos: a[4], zh: a[5] });
+  const fromW = (a) => ({ sf: a[0], base: a[1], rd: a[2], lv: a[3], pos: a[4], zh: a[5], note: '' });
+  const pickOf = (b) => addWord(+b.dataset.p, +b.dataset.si, fromW(src.parts[+b.dataset.p].s[+b.dataset.si].w[+b.dataset.n]));
 
   acts = {
-    line: (b) => player.play(flat.findIndex((f) => f.pi === pi && f.si === +b.closest('.line').dataset.i)),
-    tk: (b) => openAt(+b.closest('.line').dataset.i, +b.dataset.a, +b.dataset.b, b.dataset.id, b.dataset.k),
+    line(b) {
+      const [p, si] = at(b);
+      player.play(flat.findIndex((f) => f.pi === p && f.si === si));
+    },
+    tk: (b) => openAt(...at(b), +b.dataset.a, +b.dataset.b, b.dataset.id, b.dataset.k),
     shut, find,
-    part: (b) => open(+b.dataset.k),
-    again: () => (jobs.delete(src.id + '/' + pi), runPart(src, pi)),
+    part: (b) => ((pi = +b.dataset.k), shut(), paint()),
+    again: (b) => (jobs.delete(src.id + '/' + b.dataset.p), status(), want()),
+    redoGrp: (b) => (jobs.delete(`${src.id}/${b.dataset.p}#${b.dataset.g}`), paintGrp(+b.dataset.p, +b.dataset.g), want()),
     save() {
       const it = cur.item || { sf: cur.sf, base: cur.sf, zh: $('#mine')?.value.trim() };
       if (!it.zh) return toast('先寫一下意思');
-      cur.word = addWord(cur.si, it);
+      cur.word = addWord(cur.p, cur.si, it);
       toast('得到一顆蛋！');
-      $('#state').innerHTML = stateHTML();
-      paintLines();
+      status();
       sheet(true);
     },
     drop() {
       const w = cur.word;
-      const yes = () => (dropWord(w.id), shut(), paint(), toast('刪掉了'));
+      const yes = () => (dropWord(w.id), shut(), repaintWord(w), status(), toast('刪掉了'));
       w.reps ? sure(`刪除「${w.w}」和它的複習記錄？`, '刪除', yes) : yes();
     },
     ext(b) {
-      const s = part().s[cur.si];
+      const { p, si } = cur;
+      const s = src.parts[p].s[si];
       const tk = T.tokens(s.x, src.lang).filter((t) => t.word);
       const n = +b.dataset.d < 0 ? tk.filter((t) => t.b <= cur.a).pop() : tk.find((t) => t.a >= cur.b);
       if (!n) return;
-      const { si } = cur;
       const a = Math.min(cur.a, n.a);
       const z = Math.max(cur.b, n.b);
-      cur = { si, a, b: z, sf: s.x.slice(a, z) };
+      cur = { p, si, a, b: z, sf: s.x.slice(a, z) };
       cur.item = (s.q || []).find((q) => q.sf === cur.sf);
-      markSel();
+      remark();
       const me = cur;
       if (cur.item) return sheet();
       cur.busy = ai.ready(SET);
       sheet();
       setTimeout(() => alive && cur === me && find(), ai.ready(SET) ? 700 : 0);
     },
-    pick(b) {
-      addWord(+b.dataset.si, fromW(part().s[+b.dataset.si].w[+b.dataset.n]));
-      toast('得到一顆蛋！');
-      paint();
-    },
+    pick: (b) => (pickOf(b), toast('得到一顆蛋！'), status()),
     pickAll() {
       const n = saved.length;
-      $$('[data-do=pick]').forEach((b) => addWord(+b.dataset.si, fromW(part().s[+b.dataset.si].w[+b.dataset.n])));
+      $$('[data-do=pick]').forEach(pickOf);
       toast(`得到 ${saved.length - n} 顆蛋！`);
-      paint();
+      status();
     },
     paste: pasteDialog,
     menu() {
-      const p = part();
       const f = flat[player.i];
       dialog(
-        `<form data-submit="name"><h2>這份素材</h2><label>名稱<input type="text" id="m-name" value="${esc(src.title)}"></label>${yt ? '' : `<label>放在書庫的哪一類<select id="m-kind">${['text', 'pdf', 'img'].map((k) => `<option value="${k}" ${k === kindOf(src) ? 'selected' : ''}>${KIND[k]}</option>`).join('')}</select></label>`}
-        <div class="row"><button class="btn small pri">存檔</button><button type="button" class="btn small" data-do="zh">${SET.zh ? '藏起中文' : '顯示中文'}</button>${yt ? '<button type="button" class="btn small" data-do="paste">貼上逐字稿</button>' : ''}${p?.st === 'ok' && can(p) && !p.img ? '<button type="button" class="btn small" data-do="redo">重做這一段</button>' : ''}<button type="button" class="btn small bad" data-do="del">刪除素材</button></div>
+        `<form data-submit="name"><h2>這份素材</h2>
+        <div><p class="lab-s">字的大小</p><div class="seg" role="radiogroup" aria-label="字的大小">${[['s', '小'], ['m', '中'], ['l', '大']].map(([k, t]) => `<button type="button" role="radio" data-do="size" data-k="${k}" aria-checked="${k === SET.size}">${t}</button>`).join('')}</div></div>
+        <label>名稱<input type="text" id="m-name" value="${esc(src.title)}"></label>${yt ? '' : `<label>放在書庫的哪一類<select id="m-kind">${['text', 'pdf', 'img'].map((k) => `<option value="${k}" ${k === kindOf(src) ? 'selected' : ''}>${KIND[k]}</option>`).join('')}</select></label>`}
+        <div class="row"><button class="btn small pri">存檔</button><button type="button" class="btn small" data-do="zh">${SET.zh ? '藏起中文' : '顯示中文'}</button>${yt ? '<button type="button" class="btn small" data-do="paste">貼上逐字稿</button>' : ''}${ai.ready(SET) && !part()?.img ? `<button type="button" class="btn small" data-do="redo">${yt ? '重寫逐字稿' : '重做這一頁'}</button>` : ''}<button type="button" class="btn small bad" data-do="del">刪除素材</button></div>
         ${yt && f ? `<div><h2 style="margin-top:8px">這句切得不準？</h2><p class="sub" lang="${src.lang}">${esc(f.x)}</p><div class="row" style="gap:4px">${[['t', -0.5, '開頭早一點'], ['t', 0.5, '開頭晚一點'], ['e', -0.5, '結尾早一點'], ['e', 0.5, '結尾晚一點']].map(([k, d, t]) => `<button type="button" class="btn small" data-do="shift" data-k="${k}" data-d="${d}">${t}</button>`).join('')}</div></div>` : ''}
         <div class="row end"><button type="button" class="btn" data-do="shutDlg">關閉</button></div></form>`,
         {
+          size(b) {
+            SET.size = b.dataset.k;
+            keepSet();
+            applySize();
+            $$('[data-do=size]').forEach((k) => k.setAttribute('aria-checked', k === b));
+          },
           name() {
             src.title = $('#m-name').value.trim() || src.title;
             if ($('#m-kind')) src.kind = $('#m-kind').value;
@@ -779,20 +926,29 @@ function reader(id) {
           zh: () => ((SET.zh = !SET.zh), keepSet(), document.body.classList.toggle('nozh', !SET.zh), dlg.close()),
           paste: pasteDialog,
           redo() {
+            const yes = () => {
+              clearJobs();
+              if (yt) src.parts = videoParts(src.dur || CHUNK);
+              else if (part()) {
+                part().st = 'plain';
+                part().s = part().s.map(({ x }) => ({ x }));
+              }
+              saveSrc(src);
+              shut();
+              load();
+              paint();
+            };
             dlg.close();
-            if (!yt || p.cap) p.st = 'plain';
-            jobs.delete(src.id + '/' + pi);
-            shut();
-            runPart(src, pi);
+            yt ? sure('重寫整份逐字稿？存起來的單字不受影響。', '重寫', yes) : yes();
           },
           del: () => sure('刪除這份素材？存起來的單字會留著。', '刪除', () => (DB.src.delete(src.id), store.del('src', src.id), go('#/lib'))),
           shift(b) {
-            const at = player.items[player.i];
-            const s = src.parts[at.pi].s[at.si];
+            const it = player.items[player.i];
+            const s = src.parts[it.pi].s[it.si];
             s[b.dataset.k] = Math.max(0, +(s[b.dataset.k] + +b.dataset.d).toFixed(2));
             if (s.e < s.t + 0.5) s.e = s.t + 0.5;
             saveSrc(src);
-            for (const w of words()) if (w.src === src.id && w.pi === at.pi && w.si === at.si) saveWord(Object.assign(w, { t: s.t, e: s.e }));
+            for (const w of words()) if (w.src === src.id && w.pi === it.pi && w.si === it.si) saveWord(Object.assign(w, { t: s.t, e: s.e }));
             load();
             player.play(player.i);
           },
@@ -800,10 +956,11 @@ function reader(id) {
       );
     },
   };
+  const clearJobs = () => [...jobs.keys()].filter((k) => k.startsWith(src.id + '/')).forEach((k) => jobs.delete(k));
   function pasteDialog() {
     dlg.open && dlg.close();
     dialog(
-      `<form data-submit="ok"><h2>貼上逐字稿</h2><ol class="steps"><li>用電腦打開 <a href="https://www.youtube.com/watch?v=${esc(src.vid)}" target="_blank" rel="noopener">這部影片</a></li><li>展開影片下面的說明，按最底下的「顯示轉錄稿」（日文：文字起こしを表示；英文：Show transcript）</li><li>把整份連同時間一起選取、複製，貼到這裡</li></ol>
+      `<form data-submit="ok"><h2>貼上逐字稿</h2><p>這是最快的方法，貼上就有，時間也最準。</p><ol class="steps"><li>用電腦打開 <a href="https://www.youtube.com/watch?v=${esc(src.vid)}" target="_blank" rel="noopener">這部影片</a></li><li>展開影片下面的說明，按最底下的「顯示轉錄稿」（日文：文字起こしを表示；英文：Show transcript）</li><li>把整份連同時間一起選取、複製，貼到這裡</li></ol>
       <textarea id="t-text" aria-label="逐字稿" placeholder="0:01&#10;good morning everyone&#10;0:05&#10;today we will talk about wood"></textarea><p class="sub">SRT、VTT 字幕檔的內容也可以。</p>
       <div class="row end"><button type="button" class="btn" data-do="shutDlg">取消</button><button class="btn pri">加入</button></div></form>`,
       {
@@ -812,14 +969,14 @@ function reader(id) {
           if (!caps) return toast('沒看到時間，請連同時間一起複製');
           src.lang = T.detectLang(caps.map((c) => c.x).join(' '));
           const by = [];
-          for (const c of caps) (by[Math.floor(c.t / CHUNK)] ??= []).push(c);
-          src.parts = by.filter(Boolean).map((cap) => ({ a: Math.floor(cap[0].t), b: Math.ceil(cap[cap.length - 1].e), st: 'plain', cap, s: T.mergeCaptions(cap, src.lang) }));
-          [...jobs.keys()].filter((k) => k.startsWith(src.id + '/')).forEach((k) => jobs.delete(k));
+          for (const s of T.fixTimes(T.mergeCaptions(caps, src.lang))) (by[Math.floor(s.t / CHUNK)] ??= []).push(s);
+          src.parts = by.filter(Boolean).map((s) => ({ a: Math.floor(s[0].t), b: Math.ceil(s[s.length - 1].e), st: 'plain', s }));
+          clearJobs();
           await saveSrc(src);
           if (!alive) return;
           dlg.close();
           load();
-          open(0);
+          paint();
         },
       },
     );
@@ -827,19 +984,22 @@ function reader(id) {
 
   const ro = new ResizeObserver(() => $('#side') && app.style.setProperty('--side', $('#side').offsetHeight + 'px'));
   ro.observe($('#side'));
-  leave = () => ((alive = false), ro.disconnect());
+  leave = () => ((alive = false), ro.disconnect(), io.disconnect(), clearInterval(clock));
 
+  if (yt) {
+    const blank = src.parts.every((p) => p.st === 'raw' && !p.s.length);
+    if (blank) src.parts = src.dur ? videoParts(src.dur) : [{ a: 0, b: CHUNK, st: 'raw', s: [] }]; // 先問前十分鐘，不等影片載完
+    setup();
+  }
   load();
-  if (src.parts.length) open(0);
-  else paint();
-  if (yt) setup();
+  paint();
   async function setup() {
     let v;
     const me = player;
     try {
       v = await player.video(src.vid);
     } catch {
-      return me === player && $('#state') && paint();
+      return;
     }
     if (me !== player) return;
     let dur = v.getDuration?.() || 0;
@@ -853,13 +1013,19 @@ function reader(id) {
       src.title = title;
       $('#title').textContent = title;
     }
-    if (dur && !src.dur) src.dur = Math.round(dur);
-    if (!src.parts.length && !me.fail) {
-      src.parts = videoParts(dur);
+    if (dur && !src.dur) {
+      src.dur = Math.round(dur);
+      const [first] = src.parts;
+      if (src.parts.length === 1 && first.a === 0 && first.b === CHUNK) {
+        const all = videoParts(dur);
+        first.b = all[0].b;
+        src.parts.push(...all.slice(1)); // 知道多長了，把後面的補上
+      }
       load();
-      open(0);
-    } else if (me.fail) paint();
-    if (!src.demo) saveSrc(src);
+      status();
+      want();
+    }
+    saveSrc(src);
   }
 }
 
@@ -896,7 +1062,7 @@ function wordPage(id) {
     <div class="wtop" style="padding:0"><span>${mon(w)}</span><div><div class="big" lang="${w.lang}">${esc(w.w)}</div><div class="meta">${rdTag(w)}${sayWord(w)}${lvTag(w.lv)}</div></div></div>
     <div><p class="mean" style="margin:0">${w.pos ? `<small>${esc(w.pos)}</small>` : ''}${esc(w.zh || '（還沒有意思，按「修改」寫上）')}</p>${w.note ? `<p class="sub">${esc(w.note)}</p>` : ''}</div>
     ${w.x ? `<div class="panel">${vid ? '<div class="screen" id="screen"></div>' : ''}${ctlHTML()}</div><div class="quote"><p class="x" lang="${w.lang}">${lit(w)}</p>${w.xz ? `<p class="zh">${esc(w.xz)}</p>` : ''}${DB.src.has(w.src) ? `<a class="link" href="#/s/${w.src}">回到原文</a>` : ''}</div>` : ''}
-    <section><h2>記憶曲線</h2><p>${status(w)}。現在大約還記得 <b>${pct}%</b>，${when(w.due)}複習；到時記得的話，下次隔 ${srs.nextDays({ ...w, last: w.last || now }, 2, w.due + 1)} 天。</p>
+    <section><h2>記憶曲線</h2><p>${stageText(w)}。現在大約還記得 <b>${pct}%</b>，${when(w.due)}複習；到時記得的話，下次隔 ${srs.nextDays({ ...w, last: w.last || now }, 2, w.due + 1)} 天。</p>
       <div class="chart" id="chart" style="margin-top:12px"></div><p class="sub">掉到虛線（80%）就該複習。淡色是從今天起不複習的樣子。</p>
       ${w.log.length ? `<details class="fold"><summary>看每次的記錄（${w.reps} 次，忘了 ${w.lapses} 次）</summary><table class="nums"><tr><th>日期</th><th>結果</th><th>之後隔</th></tr>${[...w.log].reverse().map(([t, g, S]) => `<tr><td>${md(t)}</td><td>${['忘了', '有點難', '記得', '很熟'][g]}</td><td>${Math.max(1, Math.round(S))} 天</td></tr>`).join('')}</table></details>` : ''}
     </section></div>`;
@@ -1278,7 +1444,7 @@ function setPage() {
         SET.models = await ai.check(key);
         SET.key = key;
         keepSet();
-        [...jobs].forEach(([k, j]) => j.err && jobs.delete(k));
+        [...jobs].forEach(([k, j]) => j.run || jobs.delete(k));
         toast('金鑰可以用了！');
         if (/^#\/set/.test(location.hash)) render();
       } catch (e) {
