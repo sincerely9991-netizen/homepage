@@ -221,7 +221,7 @@ function home() {
       <form data-submit="link"><input type="url" id="url" placeholder="貼上 YouTube 連結" aria-label="YouTube 連結" autocomplete="off" inputmode="url"><button class="btn pri">加入</button></form>
       <div class="kinds"><button class="btn" data-do="article">文章</button><button class="btn" data-do="pdf">書籍</button><button class="btn" data-do="img">圖片</button><button class="btn" data-do="card">自己寫</button></div>
       <input type="file" id="fpdf" accept="application/pdf,.pdf" data-change="pdf" hidden><input type="file" id="fimg" accept="image/*" multiple data-change="img" hidden>
-      ${ai.trial() ? '<p class="note">這是試玩版：文章、書籍、圖片都能用，查單字用你的 Claude 帳號。YouTube 要自己貼逐字稿，原聲要等正式版。</p>' : ai.ready(SET) ? '' : '<p class="note">示例現在就能用。要加自己的影片，請先<a href="#/set">填 Gemini 金鑰</a>，才能自動寫逐字稿、查單字。</p>'}
+      ${ai.trial() ? '<p class="note">這是試玩版：文章、書籍、圖片都能用，查單字用你的 Claude 帳號。YouTube 要自己貼逐字稿，原聲要等正式版。</p>' : ai.ready(SET) ? '' : '<p class="note">示例現在就能用。要加自己的影片，請先<a href="#/set">填 Gemini 金鑰（API key）</a>，才能自動寫逐字稿、查單字。</p>'}
     </section>
     <section style="margin-top:30px"><div class="head" style="margin:0"><h2>最近加入</h2><a class="link" href="#/lib">書庫全部 ${list.length} 份</a></div><div class="list two">${
       list.slice(0, 4).map((s) => `<a class="item" href="#/s/${s.id}">${thumb(s)}<span><b lang="${s.lang || 'ja'}">${esc(s.title)}</b><span class="sub">${[KIND[kindOf(s)], s.lang && name(s.lang), size(s)].filter(Boolean).join('・')}</span></span></a>`).join('') || '<p class="sub">還沒有素材。</p>'
@@ -1257,9 +1257,9 @@ function setPage() {
   };
   const alone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
   app.innerHTML = `<div class="wrap narrow setup"><h1>設定</h1>
-    ${ai.trial() ? '<section><h2>試玩版</h2><p>查單字、翻譯、認圖片、批改造句，都用你的 Claude 帳號，不用金鑰。單字存在這個瀏覽器裡。YouTube 自動寫逐字稿和原聲循環，要等正式版。</p></section>' : `<section><h2>Gemini 金鑰</h2><p>有了它，才能自動寫逐字稿、查單字、認圖片。有免費額度。</p>
+    ${ai.trial() ? '<section><h2>試玩版</h2><p>查單字、翻譯、認圖片、批改造句，都用你的 Claude 帳號，不用金鑰。單字存在這個瀏覽器裡。YouTube 自動寫逐字稿和原聲循環，要等正式版。</p></section>' : `<section><h2>Gemini 金鑰（API key）</h2><p>有了它，才能自動寫逐字稿、查單字、認圖片。有免費額度。</p>
       <ol class="steps"><li>打開 <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>，用 Google 帳號登入</li><li>按「Create API key」，複製那一長串</li><li>貼在下面</li></ol>
-      <form class="full add" data-submit="key"><input type="password" id="key" autocomplete="off" placeholder="貼上金鑰" aria-label="Gemini 金鑰" value="${esc(SET.key)}"><div class="row"><button class="btn pri" id="key-ok">存起來並檢查</button>${SET.key ? '<button type="button" class="btn bad" data-do="noKey">清除</button>' : ''}</div></form>
+      <form class="full add" data-submit="key"><input type="password" id="key" autocomplete="off" placeholder="貼上 API key" aria-label="Gemini 金鑰" value="${esc(SET.key)}"><div class="row"><button class="btn pri" id="key-ok">存起來並檢查</button>${SET.key ? '<button type="button" class="btn bad" data-do="noKey">清除</button>' : ''}</div></form>
       <p id="key-say" role="status">${SET.key && SET.models ? `<span class="good">可以用了。</span><span class="sub">聽影片：${esc(SET.models.big[0])}；查單字：${esc(SET.models.small[0])}</span>` : ''}</p>
       <p class="note">金鑰只存在這台裝置，只會傳給 Google。用免費額度時，Google 可能會看內容、拿去改進產品，所以<b>還沒公開的論文稿不要放進來</b>。</p></section>`}
     <section><h2>挑哪些生字</h2><p>逐字稿裡，這個級別以上的字會畫虛線。級別由 AI 估計。</p><div class="three">${Object.entries(T.LANGS).map(([k, l]) => `<label>${l.name}<select data-change="min" data-lang="${k}" id="min-${k}">${l.levels.map((v) => `<option ${v === SET.min[k] ? 'selected' : ''}>${v}</option>`).join('')}</select></label>`).join('')}</div></section>
