@@ -1,15 +1,15 @@
 // 單字怪獸：所有畫面和按鈕。算法在 lib/ 裡，這裡只管「看到什麼、按了會怎樣」。
-import * as srs from './lib/srs.js';
-import * as T from './lib/text.js';
-import * as store from './lib/store.js';
-import * as ai from './lib/ai.js';
-import { Player, speak } from './lib/player.js';
-import { drawCurve, week, weekHTML, md } from './lib/charts.js';
-import { poolOf, make, shuffle, rounds, glueBack } from './lib/quiz.js';
-import { monster, icon } from './lib/monster.js';
-import { mountScene } from './lib/scene.js';
-import { samples } from './lib/samples.js';
-import { openPdf, pageText, pageImage, shrink, base64 } from './lib/files.js';
+import * as srs from './lib/srs.js?v=261222122037';
+import * as T from './lib/text.js?v=261222122037';
+import * as store from './lib/store.js?v=261222122037';
+import * as ai from './lib/ai.js?v=261222122037';
+import { Player, speak } from './lib/player.js?v=261222122037';
+import { drawCurve, week, weekHTML, md } from './lib/charts.js?v=261222122037';
+import { poolOf, make, shuffle, rounds, glueBack } from './lib/quiz.js?v=261222122037';
+import { monster, icon } from './lib/monster.js?v=261222122037';
+import { mountScene } from './lib/scene.js?v=261222122037';
+import { samples } from './lib/samples.js?v=261222122037';
+import { openPdf, pageText, pageImage, shrink, base64 } from './lib/files.js?v=261222122037';
 
 const $ = (q, el = document) => el.querySelector(q);
 const $$ = (q, el = document) => [...el.querySelectorAll(q)];

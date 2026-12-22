@@ -1,6 +1,6 @@
 // 和 Gemini 说话。密钥只从这台设备直接发给 Google，不经过别的服务器。
 
-import { secs } from './text.js';
+import { secs } from './text.js?v=261222122037';
 
 const BASE = 'https://generativelanguage.googleapis.com/v1beta';
 

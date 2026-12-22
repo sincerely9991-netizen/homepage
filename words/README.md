@@ -21,7 +21,7 @@ iPhone 請用 Safari 打開，按「分享」→「加入主畫面」，再從�
 
 ## 程式
 
-沒有建置步驟，改完檔案就生效。
+沒有建置步驟。改完之後執行 `python3 tools/publish.py`，它會幫檔案網址加上新的版本號，再上傳。
 
 - `app.js`：所有畫面和按鈕
 - `lib/`：記憶曲線 `srs.js`、文字處理 `text.js`、AI `ai.js`、播放器 `player.js`、出題 `quiz.js`、小怪獸 `monster.js`、首頁風景 `scene.js`
