@@ -89,8 +89,8 @@ test('粘贴的逐字稿：面板复制、带读秒标签、SRT、VTT', () => {
   const d = T.parseTranscript('WEBVTT\nKind: captions\n\n00:01.000 --> 00:02.000\n<c>hi</c>\n\n00:03.000 --> 00:04.000\nyou');
   assert.deepEqual(d.map((k) => k.x), ['hi', 'you']);
   assert.equal(T.parseTranscript('这是一篇普通文章，没有时间。\n第二行。'), null);
-  const m = T.mergeCaptions(a, 'en');
-  assert.ok(m.length >= 1 && m[0].t === 1);
+  const m = T.cuesToSentences(a, 'en');
+  assert.deepEqual(m.map((s) => s.t), [1, 3723]);
 });
 test('补全起止时间', () => {
   const l = T.fixTimes([{ t: 1, e: NaN, x: 'a' }, { t: 5, e: 30, x: 'b' }, { t: 8, e: 8, x: 'hello world hello world hello world' }]);
@@ -136,4 +136,67 @@ test('PDF 断行拼回段落', () => {
   const L = (s, at) => ({ s, at });
   assert.equal(joinLines([L('The joint is dam-', 100), L('aged by load.', 88), L('Next line', 76), L('New paragraph', 50), L('12', 20)]), 'The joint is damaged by load. Next line\nNew paragraph');
   assert.equal(joinLines([L('貫は柱を貫いて', 100), L('通す材である。', 88)]), '貫は柱を貫いて通す材である。');
+});
+
+test('時間的各種寫法', () => {
+  for (const [v, t] of [['0:05', 5], ['62:10.5', 3730.5], ['1:02:03', 3723], ['00:00:01,200', 1.2], ['01:23:450', 83.45], ['83.4s', 83.4], ['[00:07.25]', 7.25]]) assert.ok(Math.abs(T.anyTime(v) - t) < 1e-9, v);
+  for (const v of ['hello', '1:xx', '']) assert.ok(Number.isNaN(T.anyTime(v)), v);
+  const got = [];
+  lineScanner((t, x) => got.push([t, x]))('0:01.500|one\n[00:03.2] | two\n00:05.0 --> 00:06.0 | three\n62:10|four | five\n12.5|six\n');
+  assert.deepEqual(got, [[1.5, 'one'], [3.2, 'two'], [5, 'three'], [3730, 'four | five'], [12.5, 'six']]);
+});
+test('字幕排成句子：句子從哪個字開始，就用那個字的時間', () => {
+  const c = (...l) => l.map(([t, x]) => ({ t, x }));
+  const a = T.cuesToSentences(c([10, 'so this is the end. And now'], [12, 'we start again with Dr. Smith.'], [15, 'It costs 3.5 dollars.']), 'en');
+  assert.deepEqual(a.map((s) => s.x), ['so this is the end.', 'And now we start again with Dr. Smith.', 'It costs 3.5 dollars.']);
+  assert.equal(a[0].t, 10);
+  assert.ok(a[1].t > 11 && a[1].t < 12, '第二句從那段字幕的中間開始：' + a[1].t);
+  assert.equal(a[2].t, 15);
+  assert.ok(a.every((s, i) => s.e > s.t && (!a[i + 1] || s.e <= a[i + 1].t + 1e-9)));
+  const j = T.cuesToSentences(c([1, '貫は柱を'], [3, '貫いて通す。地震で'], [5, '揺れる。']), 'ja');
+  assert.deepEqual(j.map((s) => s.x), ['貫は柱を貫いて通す。', '地震で揺れる。']);
+  const gap = T.cuesToSentences(c([1, 'hello there'], [20, 'after a long pause'], [22, '>> someone else']), 'en');
+  assert.deepEqual(gap.map((s) => [s.t, s.x]), [[1, 'hello there'], [20, 'after a long pause'], [22, 'someone else']]);
+  // 沒有標點的自動字幕：不會變成一大坨，每句的開頭都是真的時間
+  const raw = Array.from({ length: 60 }, (_, i) => [i * 3, 'and then we went to the old house']);
+  const r = T.cuesToSentences(c(...raw), 'en');
+  assert.ok(r.every((s) => s.x.length <= 135), String(Math.max(...r.map((s) => s.x.length))));
+  assert.ok(r.every((s) => Math.abs(s.t / 3 - Math.round(s.t / 3)) < 0.01), '都從某一段字幕的開頭開始');
+  assert.equal(r.map((s) => s.x).join(' '), raw.map((k) => k[1]).join(' '), '一個字都沒掉');
+  assert.deepEqual(T.cuesToSentences([], 'en'), []);
+});
+test('一邊收一邊排：前面排好的句子不會變', () => {
+  const cues = Array.from({ length: 80 }, (_, i) => ({ t: i * 2.5, x: ['well I think that', 'the old wooden house, you know', 'was built by hand.', 'It took ten years and'][i % 4] }));
+  const end = T.cuesToSentences(cues, 'en').map((s) => s.x);
+  for (let n = 5; n < 80; n += 5) {
+    const now = T.cuesToSentences(cues.slice(0, n), 'en').map((s) => s.x);
+    assert.deepEqual(now.slice(0, -4), end.slice(0, Math.max(0, now.length - 4)));
+  }
+});
+test('對時：一個點整部平移，兩個點中間按比例', () => {
+  assert.equal(T.warp(10, null), 10);
+  assert.equal(T.warp(10, [{ t: 50, d: 2 }]), 12);
+  const f = [{ t: 0, d: 0 }, { t: 100, d: 10 }];
+  assert.equal(T.warp(50, f), 55);
+  assert.equal(T.warp(200, f), 210);
+  assert.equal(T.warp(1, [{ t: 5, d: -3 }]), 0);
+});
+test('假名：送假名不標、對不上的不標、不影響點字', () => {
+  assert.deepEqual(T.rubyIn('取り替える', [['取', 'と'], ['替', 'か']]), [{ a: 0, b: 1, r: 'と' }, { a: 2, b: 3, r: 'か' }]);
+  assert.deepEqual(T.rubyIn('柱を選ぶ', [['選ぶ', 'えらぶ'], ['木', 'き'], ['ab', 'x']]), [{ a: 2, b: 3, r: 'えら' }]);
+  assert.deepEqual(T.rubyIn('柱', null), []);
+  const x = '貫は水平の材だ';
+  const p = T.pieces(x, 'ja', T.marksIn(x, 'ja', [{ sf: '水平' }]), T.rubyIn(x, [['貫', 'ぬき'], ['水平', 'すいへい'], ['材', 'ざい']]));
+  assert.equal(p.map((k) => k.text).join(''), x);
+  assert.deepEqual(p.flatMap((k) => k.ruby.map((r) => k.text.slice(r.a, r.b) + r.r)), ['貫ぬき', '水平すいへい', '材ざい']);
+  for (const s of samples()) for (const l of s.parts[0].s) if (s.lang === 'ja') {
+    const got = T.rubyIn(l.x, l.f);
+    assert.equal(got.length, l.f.length, l.x);
+    const left = [...l.x].filter((c, i) => T.hasHan(c) && !got.some((r) => i >= r.a && i < r.b));
+    assert.deepEqual(left, [], '示例的漢字都有讀音');
+  }
+});
+test('認出同一句話：切法不同也認得', () => {
+  assert.ok(T.alike('And now we start again.', 'so this is it and now we start again with him')[0] > 0.9);
+  assert.ok(T.alike('And now we start again.', 'The trunk is really long.')[0] < 0.3);
 });

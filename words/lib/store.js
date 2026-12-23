@@ -55,3 +55,19 @@ export function saveSettings(s) {
 }
 
 export const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+/** 看到哪裡：{ 素材: { t 秒, dur, p 頁, i 句, at } } */
+export function readPos() {
+  try {
+    return JSON.parse(localStorage.getItem('word-monsters.pos') || '{}');
+  } catch {
+    return {};
+  }
+}
+export function savePos(p) {
+  try {
+    localStorage.setItem('word-monsters.pos', JSON.stringify(p));
+  } catch {
+    /* 存不了就下次從頭看 */
+  }
+}

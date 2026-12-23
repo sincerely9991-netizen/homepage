@@ -1,6 +1,6 @@
 // 和 Gemini 说话。密钥只从这台设备直接发给 Google，不经过别的服务器。
 
-import { secs } from './text.js?v=261222124309';
+import { anyTime } from './text.js?v=261223045207';
 
 const BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
@@ -207,7 +207,7 @@ async function ask({ key, models, parts, onObject, onText, plans, patience = 300
   const log = [];
   let retry = 0;
   for (const plan of plans) {
-    if (plan.note) onTry?.(plan.note, log);
+    if (plan.note) onTry?.(plan.note, log, plan);
     let extras = true; // 先帶上「少想一點、畫面用低清」這些選項，不認得就拿掉再試
     for (let turn = 0; turn < 3; turn++) {
       const num = plan.model.match(/gemini-(\d+(?:\.\d+)?)/);
@@ -241,7 +241,7 @@ async function ask({ key, models, parts, onObject, onText, plans, patience = 300
   throw Object.assign(new AIError(code === 'bad' || code === 'none' ? (plans[0].note ? 'video' : 'empty') : code, last.said), { log, retry });
 }
 
-/** 把「12:34 句子」一行一行拆出來 */
+/** 把「時間|句子」一行一行拆出來。沒照格式寫、只用空格隔開的也認 */
 export function lineScanner(onLine) {
   let buf = '';
   return (text) => {
@@ -250,8 +250,9 @@ export function lineScanner(onLine) {
     buf = ls.pop();
     // 最後一行還沒寫完，先留著；真的寫完時 AI 會多給一個換行，沒給的話由外面補
     for (const l of ls) {
-      const m = l.match(/^[\s\-*[(]*((?:\d{1,2}:)?\d{1,3}:\d{2})(?:[.,]\d+)?[\])]?\s*[-–:|]?\s*(\S.*)$/);
-      if (m) onLine(secs(m[1]), m[2].trim());
+      const m = l.match(/^[\s*]*([[(<]?[\d:.,]+s?[\])>]?)\s*(?:-->?\s*[\d:.,]+s?\s*)?\|\s*(\S.*)$/) || l.match(/^[\s\-*[(]*((?:\d{1,2}:)?\d{1,3}:\d{2}(?:[.,:]\d+)?)[\])]?\s*[-–|]?\s*(\S.*)$/);
+      const t = m ? anyTime(m[1]) : NaN;
+      if (t >= 0) onLine(t, m[2].trim());
     }
   };
 }
@@ -275,55 +276,102 @@ const clock = (t) => {
   return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
 };
 
-/** 影片的逐字稿，一句一行。先只給 AI 看影片的「逐字稿」這一層，不行再真的聽聲音 */
+/** 影片的逐字稿。先只給 AI 看影片的「逐字稿」這一層，請它連時間一起照抄；不行再真的聽聲音。
+ *  回傳 upto：這次拿到影片的第幾秒為止 */
 export async function transcribe({ key, models, vid, a, b, first, onLine, onTry, onWin }) {
-  const range = `from ${clock(a)} to ${clock(b)}`;
-  const form = `One sentence per line, exactly in this form and nothing else:
-MM:SS sentence
-- MM:SS is when the sentence starts, measured from the beginning of the full video (minutes may exceed 59).
-- Keep the original language and the speaker's own words, with normal punctuation and capitals. No translation, speaker names or sound descriptions.
-- Start a new line when the speaker changes. Split anything longer than about 12 seconds at a natural pause.
-- Cover the whole range in order. Do not summarize or skip.`;
   const file = { fileData: { fileUri: `https://www.youtube.com/watch?v=${vid}`, mimeType: 'video/mp4' } };
-  const clip = { startOffset: `${Math.floor(a)}s`, endOffset: `${Math.ceil(b)}s` };
-  const read = [{ ...file, videoMetadata: { contentLayers: ['TRANSCRIPT'] } }, { text: `Write out what is said in this video ${range}, using the timestamped transcript you were given.\n${form}\nIf you were not given a transcript, output only the word NONE. Never invent speech.` }];
-  const listen = (videoMetadata) => [{ ...file, videoMetadata }, { text: `Write out what is said in this video ${range}. Listen to the audio.\n${form}\nIf nobody speaks in that range, output nothing.` }];
+  const read = [{ ...file, videoMetadata: { contentLayers: ['TRANSCRIPT'] } }, { text: `You were given this video's timestamped transcript. Copy the part from ${clock(a)} to ${clock(b)}, segment by segment, one segment per line:
+TIME|text
+- TIME is the segment's start time, copied character for character from the transcript, decimals included. Never convert, round, estimate or re-time it.
+- text is that segment's text, unchanged and in its original language. Do not merge, split, reorder, correct, translate or skip segments.
+- Nothing else: no headings, no comments.
+If you were not given a transcript, output only the word NONE. If you were, but nobody speaks in that part, output only the word SILENT. Never invent speech or times.` }];
+  const near = Math.min(b, a + 300); // 用聽的，一次聽太長時間會越跑越偏，所以五分鐘一段
+  const clip = { startOffset: `${Math.floor(a)}s`, endOffset: `${Math.ceil(near)}s` };
+  const listen = (videoMetadata) => [{ ...file, videoMetadata }, { text: `Listen to this video ${`from ${clock(a)} to ${clock(near)}`} and write down what is said, one sentence per line:
+MM:SS.d|sentence
+- MM:SS.d is the exact moment the first word of the sentence is spoken, to a tenth of a second, measured from the beginning of the full video (minutes may exceed 59). Check each time against the audio; do not space them evenly.
+- Keep the original language and the speaker's own words, with normal punctuation. No translation, speaker names or sound descriptions.
+- Start a new line when the speaker changes.
+If nobody speaks in that range, output nothing.` }];
   const uniq = (l) => [...new Set(l.filter(Boolean))];
   const quick = uniq(models?.read || [models?.small?.[0], models?.big?.[0]]);
   const ears = uniq([models?.big?.[0], models?.small?.[0]]);
   const plans = [
     ...quick.map((model) => ({ id: 'read|' + model, how: '讀逐字稿', model, parts: read, note: '正在讀逐字稿', patience: 45000, must: true })),
-    ...ears.map((model) => ({ id: 'audio|' + model, how: '聽聲音', model, parts: listen({ ...clip, contentLayers: ['AUDIO'] }), note: '改成聽聲音，要一兩分鐘', patience: 150000 })),
-    ...ears.slice(0, 1).map((model) => ({ id: 'video|' + model, how: '看影片', model, parts: listen(clip), low: true, note: '改成看整段影片，會更慢', patience: 150000 })),
+    ...ears.map((model) => ({ id: 'audio|' + model, how: '聽聲音', model, parts: listen({ ...clip, contentLayers: ['AUDIO'] }), note: '改成聽聲音，會慢一點', patience: 150000, near })),
+    ...ears.slice(0, 1).map((model) => ({ id: 'video|' + model, how: '看影片', model, parts: listen(clip), low: true, note: '改成看整段影片，會更慢', patience: 150000, near })),
   ].sort((x, y) => (y.id === first) - (x.id === first)); // 上次成功的方法排第一
-  let n = 0;
-  const feed = lineScanner((t, x) => (n++, onLine(t, x)));
-  const r = await ask({ key, plans, parts: [file], onText: feed, onTry, keep: first, got: () => (feed('\n'), n) });
-  if (!r.cut) feed('\n'); // 最後一行補上換行，才會被拆出來
+  let n = 0; // 有幾句真的落在要的範圍裡
+  let quiet = false;
+  let now;
+  let shift = null;
+  const scan = lineScanner((t, x) => {
+    // 用聽的，有時會從剪出來的這一段重新算時間，換算回來。讀逐字稿的不換算，時間對不上就是不對
+    if (now?.near && shift === null) shift = a > 5 && t < a - 5 ? a : 0;
+    const at = t + (shift || 0);
+    if (at < a - 3 || at > b + 5) return;
+    n++;
+    onLine(at, x);
+  });
+  const feed = (text) => ((quiet ||= /SILENT/.test(text)), scan(text));
+  const tried = (note, log, plan) => ((now = plan), (shift = null), onTry?.(note, log));
+  const r = await ask({ key, plans, parts: [file], onText: feed, onTry: tried, keep: first, got: () => (scan('\n'), n || quiet) });
+  if (!r.cut) scan('\n'); // 最後一行補上換行，才會被拆出來
   onWin?.(r.plan.id);
-  return r;
+  return { ...r, upto: r.plan.near || b };
 }
+
+const KANA = `- "f" (Japanese only): the reading of every run of kanji in the sentence, in order, as pairs ["kanji exactly as in the sentence","hiragana"]. Kanji only, without okurigana: 取り替える → ["取","と"],["替","か"]. Choose the reading that fits this sentence.`;
 
 /** 认出图片里的文字 */
 export function readImage({ key, models, mime, data, min, onObject }) {
   const text = `This image is a page or photo with text in English, Japanese or Korean. Read the main text for a Chinese-speaking learner.
 ${RULES}
-Each object is one sentence (or one heading): {"x":"the sentence","zh":"中文翻譯","w":[["surface","base","reading","level","pos","meaning"]]}
+Each object is one sentence (or one heading): {"x":"the sentence","zh":"中文翻譯","f":[["漢字","かんじ"]],"w":[["surface","base","reading","level","pos","meaning"]]}
 - x: copied exactly as printed, joined across line breaks. Japanese may be set vertically: read it in the right order. Leave out furigana, page numbers and running headers.
 - Do not guess at characters you cannot read: write □ for each.
+${KANA} Leave "f" out for other languages.
 ${WORDS(min)}
 If there is no such text, output nothing at all.`;
   return ask({ key, models: models?.big, parts: [{ inlineData: { mimeType: mime, data } }, { text }], onObject });
 }
 
-/** 给已有的句子加翻译、挑生词 */
-export function annotate({ key, models, list, min, onObject }) {
+
+/** 给已有的句子加翻译、挑生词；日文順便標漢字的讀音 */
+export function annotate({ key, models, list, min, lang, onObject }) {
+  const ja = lang === 'ja';
   const text = `For a Chinese-speaking learner, work through these numbered sentences.
 ${RULES}
-For every sentence output {"i":number,"zh":"中文翻譯","w":[["surface","base","reading","level","pos","meaning"]]}
-${WORDS(min)}
+For every sentence output {"i":number,"zh":"中文翻譯",${ja ? '"f":[["漢字","かんじ"]],' : ''}"w":[["surface","base","reading","level","pos","meaning"]]}
+${ja ? KANA + '\n' : ''}${WORDS(min)}
 
 ${list.map((x, i) => `${i}. ${x}`).join('\n')}`;
+  return ask({ key, models: models?.small, parts: [{ text }], onObject });
+}
+
+/** 只補日文漢字的讀音 */
+export function furigana({ key, models, list, onObject }) {
+  const text = `Give the readings of the kanji in these numbered Japanese sentences.
+Output JSON Lines, one object per sentence and nothing else: {"i":number,"f":[["漢字","かんじ"]]}
+${KANA}
+
+${list.map((x, i) => `${i}. ${x}`).join('\n')}`;
+  return ask({ key, models: models?.small, parts: [{ text }], onObject });
+}
+
+/** 為每個單字寫一個有點難度的例句，拿來翻譯和照樣造句 */
+export function sentences({ key, models, list, onObject }) {
+  const text = `For a Chinese-speaking learner, write one example sentence for each numbered word.
+Output JSON Lines, one object per word and nothing else: {"i":number,"x":"","xz":"","sf":"","pat":"","pz":"","f":[["漢字","かんじ"]]}
+- x: a natural sentence a native speaker would really say or write, in the word's own language, using the word with the given meaning. Make it a step above beginner level: 10 to 18 words (Japanese 20 to 45 characters), with a useful structure such as a clause, a contrast, a condition or a reason. Vary the topics and structures. No simple "I like X" sentences.
+- xz: its natural Traditional Chinese (Taiwan wording) translation.
+- sf: the word as it appears in x, copied exactly.
+- pat: the reusable sentence pattern of x, in the same language, with ＿＿ for the parts to replace.
+- pz: what the pattern expresses, in Traditional Chinese (Taiwan wording), at most 20 characters.
+${KANA} Leave "f" out for other languages.
+
+${list.map((w, i) => `${i}. ${w.w} (${w.zh}) [${w.lang}${w.lv ? ' ' + w.lv : ''}]`).join('\n')}`;
   return ask({ key, models: models?.small, parts: [{ text }], onObject });
 }
 
@@ -361,16 +409,38 @@ ${list.map((c, i) => `${i}. ${c.w}${c.zh ? ' | ' + c.zh : ''}`).join('\n')}`;
   return ask({ key, models: models?.small, parts: [{ text }], onObject });
 }
 
-/** 批改造句 */
-export async function judge({ key, models, w, mine }) {
+/** 批改：造句、照樣造句、翻成中文、翻成外文 */
+export async function judge({ key, models, kind = 'make', w, m, mine }) {
   let got;
-  const text = `A Chinese-speaking learner of English, Japanese or Korean was asked to write a sentence using 「${w.w}」 (${w.zh}). They wrote:
-${mine}
+  const task = {
+    make: `was asked to write a sentence using 「${w.w}」 (${w.zh}). They wrote:
+${mine}`,
+    pattern: `was asked to write a new sentence that follows this pattern and uses 「${w.w}」 (${w.zh}).
+Model sentence: ${m?.x}
+Pattern: ${m?.pat || m?.x}
+They wrote:
+${mine}`,
+    toFx: `was asked to translate this Chinese sentence, using 「${w.w}」 (${w.zh}):
+${m?.xz}
+One good answer: ${m?.x}
+They wrote:
+${mine}`,
+    toZh: `was asked to translate this sentence into Chinese:
+${m?.x}
+One good answer: ${m?.xz}
+They wrote:
+${mine}`,
+  }[kind];
+  const score = kind === 'toZh'
+    ? '3 = the whole meaning is right; 2 = right except for a small detail; 1 = only part of the meaning; 0 = wrong, or 「' + w.w + '」 is misunderstood. Judge the meaning only: any natural Chinese wording is fine, Traditional or Simplified.'
+    : `3 = natural and uses the word correctly; 2 = the word is used correctly, small mistakes elsewhere; 1 = understandable, but the word is used awkwardly${kind === 'pattern' ? ' or the pattern is not followed' : ''}; 0 = the word is missing or used wrongly.${kind === 'toFx' ? ' Accept any natural wording with the same meaning, not only the sample answer.' : ''}`;
+  const text = `A Chinese-speaking learner of English, Japanese or Korean ${task}
 Reply with one JSON object and nothing else:
-{"score":0,"fixed":"","zh":"","tip":""}
-- score: 3 = natural and uses the word correctly; 2 = the word is used correctly, small mistakes elsewhere; 1 = understandable, but the word is used awkwardly; 0 = the word is missing or used wrongly.
-- fixed: a corrected, natural version that stays close to what they wrote. If nothing needs changing, repeat their sentence.
-- zh: Traditional Chinese (Taiwan wording) translation of the fixed sentence.
+{"score":0,"fixed":"","zh":"","better":"","tip":""}
+- score: ${score}
+- fixed: a corrected, natural version that stays close to what they wrote, in the language they were asked to write. If nothing needs changing, repeat their sentence.
+- zh: ${kind === 'toZh' ? 'leave empty.' : 'Traditional Chinese (Taiwan wording) translation of the fixed sentence.'}
+- better: ${kind === 'toZh' ? 'leave empty.' : 'the same idea said one level higher, the way a fluent speaker would put it, still using the word. Leave empty if it would not differ.'}
 - tip: at most two short, friendly sentences in Traditional Chinese (Taiwan wording) on the most useful thing to learn from this.`;
   await ask({ key, models: models?.small, parts: [{ text }], onObject: (o) => (got ??= o) });
   if (!got) throw new AIError('empty');

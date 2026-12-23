@@ -3,7 +3,7 @@ const YT = `
 window.__yt = { log: [] };
 window.YT = { Player: class {
   constructor(el, o) {
-    this.o = o; this.rate = 1; this.st = -1; this.pos = 0; this.vid = o.videoId; window.__yt.p = this;
+    this.o = o; this.rate = 1; this.st = -1; this.pos = o.playerVars?.start || 0; this.vid = o.videoId; window.__yt.p = this;
     const box = document.createElement('div'); box.style.cssText = 'display:grid;place-items:center;font:14px sans-serif;background:#223'; box.textContent = '（測試影片畫面）'; el.replaceWith(box); this.box = box;
     this.t0 = performance.now(); setTimeout(() => o.events.onReady({ target: this }), 30);
   }
@@ -17,7 +17,7 @@ window.YT = { Player: class {
   setPlaybackRate(r) { this.pos = this._now(); this.t0 = performance.now(); if (r !== this.rate) window.__yt.log.push(['rate', r]); this.rate = r; }
   playVideo() { this._set(1); }
   pauseVideo() { window.__yt.log.push(['pause', +this._now().toFixed(2)]); this._set(2); }
-  cueVideoById(v) { this.vid = v; this.pos = 0; this.st = 5; window.__yt.log.push(['cue', v]); }
+  cueVideoById(v) { this.vid = v.videoId || v; this.pos = v.startSeconds || 0; this.st = 5; window.__yt.log.push(['cue', v]); }
   destroy() { this.box.remove(); }
 } };
 window.onYouTubeIframeAPIReady();`;
@@ -54,14 +54,22 @@ async function install(page, over = {}) {
     if (custom === 'hang') return; // 一直不回
     if (custom) return r.fulfill({ headers: cors, ...custom });
     let out = '';
-    if (/Write out what is said in this video/.test(text)) {
+    if (/Copy the part|Listen to this video/.test(text)) {
       const [, m, sec] = text.match(/from (\d+):(\d+) to/);
       const a = +m * 60 + +sec;
-      const mm = (t) => String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0');
-      out = ['Today we are going to talk about how bridges survive earthquakes.', 'Engineers have come up with a clever solution.', 'It is surprisingly simple.'].map((x, n) => `${mm((over.relative ? 0 : a) + 2 + n * 5)} ${x}`).join('\n');
+      const hear = /Listen to this video/.test(text);
+      const mm = (t) => String(Math.floor(t / 60)).padStart(2, '0') + ':' + (t % 60).toFixed(1).padStart(4, '0');
+      // 逐字稿一小段一小段，句子會跨段；用聽的則是一句一行
+      const cues = hear
+        ? [[2, 'Today we are going to talk about how bridges survive earthquakes.'], [7, 'Engineers have come up with a clever solution.'], [12, 'It is surprisingly simple.']]
+        : [[2.4, 'Today we are going to talk'], [4.6, 'about how bridges survive earthquakes.'], [7.2, 'Engineers have come up'], [9, 'with a clever solution.'], [12.5, 'It is surprisingly simple.']];
+      out = cues.map(([t, x]) => `${mm((hear && over.relative ? 0 : a) + t)}|${x}`).join('\n');
     }
     else if (/This image is a page/.test(text)) out = '{"x":"柱の根元が腐朽していた。","zh":"柱子的根部已經腐朽。","w":[["腐朽","腐朽","ふきゅう","專業","名","腐爛"],["根元","根元","ねもと","N2","名","根部"]]}';
-    else if (/work through these numbered/.test(text)) out = text.split('\n\n').pop().split('\n').map((l) => { const [, i, x] = l.match(/^(\d+)\. (.*)$/); const w = x.match(/[A-Za-z]{6,}/)?.[0]; return JSON.stringify({ i: +i, zh: `第 ${i} 句的中文`, w: w ? [[w, w.toLowerCase(), 'x', 'B2', '名', '意思' + i]] : [] }); }).join('\n');
+    else if (/Give the readings of the kanji/.test(text)) out = text.split('\n\n').pop().split('\n').map((l) => { const [, i, x] = l.match(/^(\d+)\. (.*)$/); return JSON.stringify({ i: +i, f: [...x.matchAll(/[一-龥]+/g)].map((k) => [k[0], 'よみ']) }); }).join('\n');
+    else if (/write one example sentence for each/.test(text)) out = text.split('\n\n').pop().split('\n').map((l) => { const [, i, w] = l.match(/^(\d+)\. (.+?) \(/); return JSON.stringify({ i: +i, x: `Although it was late, the ${w} was still there.`, xz: `雖然很晚了，${w} 還在那裡。`, sf: w, pat: 'Although ＿＿, ＿＿ was still ＿＿.', pz: '雖然……，還是……' }); }).join('\n');
+    else if (/follows this pattern|to translate this/.test(text)) out = /into Chinese/.test(text) ? '{"score":2,"fixed":"雖然很晚了，它還在。","zh":"","better":"","tip":"although 是「雖然」。"}' : '{"score":2,"fixed":"Although it rained, the trunk was still dry.","zh":"雖然下雨了，樹幹還是乾的。","better":"Rain or not, the trunk stayed bone-dry.","tip":"although 後面要接完整的句子。"}';
+    else if (/work through these numbered/.test(text)) out = text.split('\n\n').pop().split('\n').map((l) => { const [, i, x] = l.match(/^(\d+)\. (.*)$/); const w = x.match(/[A-Za-z]{6,}/)?.[0]; return JSON.stringify({ i: +i, zh: `第 ${i} 句的中文`, ...(/"f" \(Japanese only\)/.test(text) ? { f: [...x.matchAll(/[一-龥]+/g)].map((k) => [k[0], 'よみ']) } : {}), w: w ? [[w, w.toLowerCase(), 'x', 'B2', '名', '意思' + i]] : [] }); }).join('\n');
     else if (/asked to write a sentence/.test(text)) out = '{"score":2,"fixed":"An elephant uses its trunk to drink water.","zh":"大象用鼻子喝水。","tip":"注意單複數和 to 的用法。"}';
     else if (/tapped/.test(text)) { const sf = text.match(/tapped 「(.+?)」/)[1]; out = JSON.stringify({ sf, base: sf.toLowerCase(), rd: 'test', lv: 'CEFR B2', pos: '動', zh: '查到的意思', note: '這裡是測試用的說明。' }); }
     else if (/vocabulary cards/.test(text)) out = text.split('\n\n').pop().split('\n').map((l) => { const [, i, w] = l.match(/^(\d+)\. ([^|]+)/); const lang = /[가-힣]/.test(w) ? 'ko' : /[ぁ-ん一-龥]/.test(w) ? 'ja' : 'en'; return JSON.stringify({ i: +i, lang, base: w.trim(), rd: 'yomi', lv: { en: 'B2', ja: 'N1', ko: '3급' }[lang], pos: '動', zh: 'AI 補的意思', note: '用法提示', x: `A ${w.trim()} B`, xz: '例句中文', sf: w.trim() }); }).join('\n');

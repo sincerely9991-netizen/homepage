@@ -1,6 +1,6 @@
 // 出題。越不熟的字出越簡單的題（選意思），越熟的字出越難的題（自己寫、造句）。
-import { blank, findWord, norm, tokens } from './text.js?v=261222124309';
-import { stage } from './srs.js?v=261222124309';
+import { blank, findWord, norm, tokens } from './text.js?v=261223045207';
+import { stage } from './srs.js?v=261223045207';
 
 /** 錯的選項從哪裡來：你存的字，加上素材裡標出來的生字 */
 export function poolOf(words, sources) {
@@ -47,12 +47,14 @@ export const glueBack = (list, lang) => list.join(lang === 'ja' ? '' : ' ');
 const MIX = [
   { mean: 3, listen: 2, cloze: 2, tf: 1 },
   { word: 2, listen: 2, cloze: 2, order: 2, fill: 1 },
-  { fill: 3, order: 2, listen: 1, cloze: 1, word: 1 },
-  { fill: 3, order: 1, make: 2, listen: 1 },
+  { fill: 2, order: 2, toZh: 2, listen: 1, cloze: 1, word: 1 },
+  { fill: 2, order: 1, toFx: 2, pattern: 2, make: 1, listen: 1 },
 ];
 
 /** 這個字能不能出這種題 */
-export function able(w, kind, near) {
+export function able(w, kind, near, smart = false) {
+  if (kind === 'toZh' || kind === 'toFx') return smart || !!(w.x && w.xz); // 有 AI 就能出新句子，沒有就用原文那一句
+  if (kind === 'pattern') return smart || !!w.x;
   const gap = !!(w.x && blank(w.x, w.sf, w.lang));
   if (kind === 'mean' || kind === 'word') return near.length >= 3;
   if (kind === 'listen' || kind === 'cloze') return near.length >= 3 && gap;
@@ -68,10 +70,10 @@ export const nearOf = (w, pool, rnd = Math.random) =>
     (a, b) => (b.pos === w.pos) - (a.pos === w.pos), // 詞性相同的排前面，比較像真的選項
   );
 
-export function make(w, pool, { rnd = Math.random, kind, not } = {}) {
+export function make(w, pool, { rnd = Math.random, kind, not, smart = false } = {}) {
   const near = nearOf(w, pool, rnd);
-  if (!kind || !able(w, kind, near)) {
-    const bag = Object.entries(MIX[stage(w)]).flatMap(([k, n]) => (k !== not && able(w, k, near) ? Array(n).fill(k) : []));
+  if (!kind || !able(w, kind, near, smart)) {
+    const bag = Object.entries(MIX[stage(w)]).flatMap(([k, n]) => (k !== not && able(w, k, near, smart) ? Array(n).fill(k) : []));
     kind = bag[Math.floor(rnd() * bag.length)] || (near.length >= 3 ? 'mean' : 'fill');
   }
   const q = { kind, w, gap: w.x ? blank(w.x, w.sf, w.lang) : null, answer: w.w };
@@ -99,8 +101,8 @@ export function make(w, pool, { rnd = Math.random, kind, not } = {}) {
 }
 
 /** 排一場考試：綜合時先來一輪配對暖身，後面一題一題來 */
-export function rounds(list, kind, pool) {
-  const usable = kind === 'mix' || kind === 'match' ? list : list.filter((w) => able(w, kind, nearOf(w, pool)));
+export function rounds(list, kind, pool, smart = false) {
+  const usable = kind === 'mix' || kind === 'match' ? list : list.filter((w) => able(w, kind, nearOf(w, pool), smart));
   const uniq = [];
   for (const w of usable) if (!uniq.some((u) => u.zh === w.zh)) uniq.push(w); // 意思一樣的不能放在同一輪配對
   if (kind === 'match') {

@@ -1,7 +1,7 @@
 // 播放器：有视频就放 YouTube 原声，没有视频就用设备自带的朗读。
 // 一次放「一句」，可以放一次、三次、一直循环，放完可以自动接下一句，可以调倍速。
 
-import { LANGS } from './text.js?v=261222124309';
+import { LANGS } from './text.js?v=261223045207';
 
 const LEAD = 0.25; // 每句提前一点点开始、晚一点点结束，免得切掉字头字尾
 const TAIL = 0.3;
@@ -61,13 +61,13 @@ export class Player {
   }
 
   // ── 视频 ──
-  async video(vid) {
+  async video(vid, start = 0) {
     if (this.vid === vid && this.ready) return this.ready;
     if (this.yt && this.ready) {
       await this.ready;
       this.vid = vid;
       this.fail = null;
-      this.yt.cueVideoById(vid);
+      this.yt.cueVideoById(start ? { videoId: vid, startSeconds: start } : vid);
       return this.yt;
     }
     this.vid = vid;
@@ -85,7 +85,7 @@ export class Player {
             width: '100%',
             height: '100%',
             videoId: vid,
-            playerVars: { playsinline: 1, rel: 0, iv_load_policy: 3, origin: location.origin },
+            playerVars: { playsinline: 1, rel: 0, iv_load_policy: 3, origin: location.origin, ...(start > 1 ? { start: Math.floor(start) } : {}) },
             events: {
               onReady: () => ok(this.yt),
               onStateChange: (e) => this.#state(e.data),
@@ -223,7 +223,20 @@ export class Player {
     if (canSpeak()) speechSynthesis.cancel();
   }
   toggle() {
-    this.playing ? this.pause() : this.play();
+    if (this.playing) return this.pause();
+    if (!this.items.length) return this.yt?.playVideo?.(); // 還沒有逐字稿，先整段放
+    this.play();
+  }
+  /** 現在播到第幾秒；還沒播過就是 null */
+  now() {
+    if (this.started && !this.fail) return this.yt.getCurrentTime();
+    const it = this.items[this.i];
+    return this.fail && it?.t >= 0 ? it.t : null;
+  }
+  /** 不管句子，從現在的地方整段放 */
+  roll() {
+    this.pause();
+    this.yt?.playVideo?.();
   }
   step(d) {
     const k = Math.min(this.items.length - 1, Math.max(0, this.i + d));
