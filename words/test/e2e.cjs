@@ -238,7 +238,7 @@ steps['學習：三種熟悉程度，間隔不同，學完有總結'] = async (p
   const w = await words(p);
   assert.ok(w.every((k) => k.reps === 1 && k.due > Date.now()));
   await go(p, '#/');
-  assert.match(await p.textContent('.scene h1'), /今天都複習完了/);
+  assert.match(await p.textContent('.hero h1'), /今天都複習完了/);
 };
 
 const N = (t) => t.normalize('NFKC').toLowerCase().replace(/[\s.,!?、。，]/g, '');
@@ -562,13 +562,13 @@ steps['問得太密：說清楚，等一下自動繼續'] = async (p) => {
 steps['字的大小：小、中、大，會記住'] = async (p) => {
   await go(p, '#/s/demo-en');
   const px = () => p.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.x')).fontSize));
-  assert.equal(await px(), 17);
+  assert.equal(await px(), 15);
   await p.click('[data-do=menu]');
   await p.click('[data-do=size][data-k=s]');
-  assert.equal(await px(), 15);
+  assert.equal(await px(), 13.5);
   await p.reload();
   await p.waitForSelector('.x');
-  assert.equal(await px(), 15);
+  assert.equal(await px(), 13.5);
 };
 steps['寫到一半斷掉：留下寫好的，從斷掉的地方接著寫'].answer = ({ text }) => (!isTr(text) ? null : { contentType: 'text/event-stream', body: /from 00:00/.test(text) ? sse('00:01 Hello there friend.\n00:04 Second line here.\n00:08 cut of', 9, 'MAX_TOKENS') : sse('00:04 Second line here.\n00:08 Third line here.\n00:12 Last line here.', 9) });
 
@@ -788,10 +788,10 @@ steps['10 首頁選語言：全站只看那一種，備份還是全部'] = async
   await stock(p);
   await go(p, '#/');
   const all = (await words(p)).length;
-  await p.click('.scene [data-l=ja]');
-  assert.equal(await p.getAttribute('.scene [data-l=ja]', 'aria-checked'), 'true');
+  await p.click('.langs [data-l=ja]');
+  assert.equal(await p.getAttribute('.langs [data-l=ja]', 'aria-checked'), 'true');
   assert.deepEqual(await p.locator('.list .item b').allTextContents(), ['貫のはたらき（示例短文）']);
-  assert.match(await p.textContent('.scene h1'), /今天有 9 個/);
+  assert.match(await p.textContent('.hero h1'), /今天有 9 個/);
   await go(p, '#/lib');
   assert.equal(await p.locator('.books article').count(), 1);
   assert.match(await p.textContent('h1'), /日文/);
@@ -811,10 +811,128 @@ steps['10 首頁選語言：全站只看那一種，備份還是全部'] = async
   await p.click('dialog .pri');
   await p.waitForSelector('.line');
   await go(p, '#/');
-  assert.equal(await p.getAttribute('.scene [data-l=en]', 'aria-checked'), 'true', '加了英文就跟著切過去');
-  await p.click('.scene [data-l=ko]');
+  assert.equal(await p.getAttribute('.langs [data-l=en]', 'aria-checked'), 'true', '加了英文就跟著切過去');
+  await p.click('.langs [data-l=ko]');
   assert.equal(await p.locator('.list .item').count(), 1);
 };
+
+// ── 第三輪：斷句、真人語音、只標收藏的字 ──
+const RAW = "so today i want to show you how i make my bread it's really easy you only need four things flour water salt and yeast first you mix the flour and the water then you wait for about an hour after that you add the salt do you see how smooth it is".split(' ');
+const CUT = ['So today, I want to show you how I make my bread.', "It's really easy.", 'You only need four things: flour, water, salt, and yeast.', 'First, you mix the flour and the water.', 'Then you wait for about an hour.', 'After that, you add the salt.', 'Do you see how smooth it is?'];
+const HEARD = [0, 12, 15, 25, 33, 40, 46].map((k) => k * 0.36); // 每句第一個字真正講的時間
+const near = (got, want) => assert.ok(got.length === want.length && got.every((t, i) => Math.abs(t - want[i]) < 0.6), JSON.stringify(got) + ' ≠ ' + JSON.stringify(want));
+steps['斷句：字幕沒有標點，也會一句一段，秒數照原本的'] = async (p, seen) => {
+  await ready(p);
+  await addYT(p);
+  await p.waitForSelector('.zh >> nth=6');
+  assert.deepEqual(await p.locator('.x').allTextContents(), CUT);
+  near((await srcs(p)).find((s) => s.vid === 'dQw4w9WgXcQ').parts[0].s.map((s) => s.t), HEARD);
+  assert.deepEqual(seen.map((c) => (isTr(c.text) ? '逐字稿' : /breaks missing/.test(c.text) ? '斷句' : '中文')), ['逐字稿', '斷句', '中文'], '先斷句才翻譯，不會白花次數');
+};
+steps['斷句：字幕沒有標點，也會一句一段，秒數照原本的'].cut = CUT.join('\n');
+steps['斷句：字幕沒有標點，也會一句一段，秒數照原本的'].answer = ({ text }) => (isTr(text) ? { contentType: 'text/event-stream', body: sse(Array.from({ length: 8 }, (_, i) => `00:${(i * 7 * 0.36).toFixed(2).padStart(5, '0')}|${RAW.slice(i * 7, i * 7 + 7).join(' ')}`).join('\n')) } : null);
+steps['斷句：上一版黏在一起的影片，打開就自動分開，單字跟著走'] = async (p, seen) => {
+  await ready(p);
+  await p.evaluate(async (raw) => {
+    const s = await import('./lib/store.js');
+    const x = [raw.slice(0, 19), raw.slice(19, 37), raw.slice(37)].map((l) => l.join(' '));
+    await s.put('src', { id: 'glued', type: 'yt', vid: 'aaaaaaaaaaa', title: 'Glued', lang: 'en', dur: 20, created: Date.now(), parts: [{ a: 0, b: 20, st: 'ok', v: 2, s: [0, 19, 37].map((k, i) => ({ t: k * 0.36, e: k * 0.36 + 6, x: x[i], zh: '黏在一起的中文', w: [] })) }] });
+    await s.put('word', { id: 'w1', lang: 'en', w: 'smooth', sf: 'smooth', zh: '光滑的', src: 'glued', pi: 0, si: 2, x: x[2], xz: '黏在一起的中文', vid: 'aaaaaaaaaaa', t: 13.3, e: 19, created: 1, due: 1, S: 0, reps: 0, lapses: 0, log: [] });
+  }, RAW);
+  await p.reload();
+  await p.waitForSelector('.item');
+  await go(p, '#/s/glued');
+  await p.waitForSelector('.zh >> nth=6');
+  assert.deepEqual(await p.locator('.x').allTextContents(), CUT);
+  await p.waitForFunction(async () => (await (await import('./lib/store.js')).all('word'))[0].x === 'Do you see how smooth it is?');
+  const [w] = await words(p);
+  assert.ok(Math.abs(w.t - 46 * 0.36) < 0.6 && w.si === 6, JSON.stringify([w.t, w.si]));
+  assert.ok(!seen.some((c) => isTr(c.text)), '不用重抓影片');
+  const n = seen.length;
+  await p.reload();
+  await p.waitForSelector('.line');
+  await p.waitForTimeout(300);
+  assert.equal(seen.length, n, '分過就不再分');
+};
+steps['斷句：上一版黏在一起的影片，打開就自動分開，單字跟著走'].cut = CUT.join('\n');
+steps['斷句：AI 亂改內容就不採用，留著原來的'] = async (p) => {
+  await ready(p);
+  await addYT(p);
+  await p.waitForSelector('.zh');
+  assert.match((await p.locator('.x').allTextContents()).join(' '), /^so today i want.*smooth it is$/);
+};
+steps['斷句：AI 亂改內容就不採用，留著原來的'].cut = 'This is something else.\nCompletely different words here.';
+steps['斷句：AI 亂改內容就不採用，留著原來的'].answer = steps['斷句：字幕沒有標點，也會一句一段，秒數照原本的'].answer;
+steps['真人語音：唸一次就存起來，日文唸假名，換速度不用重問'] = async (p, seen) => {
+  await stock(p);
+  await ready(p);
+  await p.evaluate(async () => { const s = await import('./lib/store.js'); for (const w of await s.all('word')) w.w !== '貫く' && (await s.del('word', w.id)); });
+  await p.reload();
+  await p.waitForSelector('.item');
+  const [w] = await words(p);
+  const tts = () => seen.filter((c) => /-tts/.test(c.model));
+  const base = tts().length;
+  await go(p, '#/w/' + w.id);
+  await p.click('.wtop .say');
+  await p.waitForFunction(() => window.__played.length === 1);
+  const c = tts()[base];
+  assert.equal(c.model, 'gemini-3.8-flash-tts');
+  assert.equal(c.body.contents[0].parts[0].text, 'つらぬく');
+  assert.match(c.body.contents[0].parts[0].speechMetadata.style, /native speaker from Tokyo.*word 貫く/);
+  assert.equal(c.body.generationConfig.speechConfig.voiceConfig.voice, 'Sulafat');
+  await p.click('.wtop .say');
+  await p.waitForFunction(() => window.__played.length === 2);
+  await p.reload();
+  await p.waitForSelector('.wtop .say');
+  await p.selectOption('#rate', '0.75');
+  await p.click('.wtop .say');
+  await p.waitForFunction(() => window.__played.length === 1);
+  assert.equal(tts().length, base + 1, '同一個字只問一次');
+  assert.equal(await p.evaluate(() => window.__said.filter((s) => s[0].trim()).length), 0, '沒有用到機器人的聲音');
+  await p.click('.play');
+  await p.waitForFunction(() => window.__played.length === 2);
+  assert.equal(await p.evaluate(() => window.__played[1][1]), 0.75);
+  await p.waitForFunction(() => document.querySelector('.play').getAttribute('aria-label') === '播放');
+};
+steps['真人語音：唸一次就存起來，日文唸假名，換速度不用重問'].voice = () => null;
+steps['真人語音：次數用完就換下一個模型，全用完改用裝置的聲音'] = async (p, seen) => {
+  await stock(p);
+  await ready(p);
+  await go(p, '#/set');
+  await p.click('[data-do=say][data-lang=ja]');
+  await p.waitForFunction(() => window.__played.length === 1);
+  assert.deepEqual(seen.filter((c) => /-tts/.test(c.model)).map((c) => c.model), ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts', 'gemini-2.5-flash-preview-tts']);
+  await p.click('[data-do=say][data-lang=en]');
+  await p.waitForFunction(() => /lovely day/.test(window.__said.at(-1)?.[0]));
+  assert.match(await p.textContent('#toast'), /免費次數用完/);
+  const n = seen.length;
+  await p.click('[data-do=say][data-lang=ko]');
+  await p.waitForFunction(() => window.__said.at(-1)?.[1] === 'ko-KR');
+  assert.equal(seen.length, n, '用完了就不再一直問');
+  await p.click('[data-do=real][data-k="0"]');
+  assert.equal(await p.locator('#voice').count(), 0);
+};
+{
+  let used = 0;
+  steps['真人語音：次數用完就換下一個模型，全用完改用裝置的聲音'].voice = ({ model }) => (/2\.5/.test(model) && !used++ ? null : { status: 429, json: { error: { code: 429, message: 'quota', details: [{ quotaId: 'GenerateRequestsPerDayPerProjectPerModel-FreeTier' }] } } });
+}
+steps['只標我收藏的單字；想看難的字再打開'] = async (p) => {
+  await go(p, '#/s/demo-en');
+  await p.waitForSelector('.line');
+  assert.equal(await p.locator('.hint').count(), 0);
+  assert.equal(await p.locator('.picks').count(), 0);
+  await p.click('.tk:text-is("temples")');
+  assert.match(await p.textContent('#sheet'), /temple.*寺廟/s);
+  await p.click('[data-do=save]');
+  assert.equal(await p.locator('.m0').count(), 1);
+  await p.click('#sheet .shut');
+  await p.click('[data-do=menu]');
+  await p.click('dialog [data-do=hint][data-k="1"]');
+  assert.ok((await p.locator('.hint').count()) > 3);
+  await p.click('dialog [data-do=hint][data-k="0"]');
+  assert.equal(await p.locator('.hint').count(), 0);
+};
+steps['只標我收藏的單字；想看難的字再打開'].plain = true;
 
 (async () => {
   const b = await chromium.launch();
@@ -830,7 +948,7 @@ steps['10 首頁選語言：全站只看那一種，備份還是全部'] = async
     p.on('pageerror', (e) => errs.push(e.stack.split('\n').slice(0, 3).join(' ')));
     p.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && errs.push(m.text()));
     try {
-      const seen = await install(p, { answer: steps[n].answer, relative: steps[n].relative });
+      const seen = await install(p, steps[n]);
       await p.goto(URL);
       await p.waitForSelector('.item');
       await p.evaluate(async (s) => (await import('./lib/store.js')).put('src', { ...s, created: Date.now() - 9 }), FILM);

@@ -6,17 +6,15 @@
 <!-- YouTube 播放器要看得到來源網址，否則會報 153 錯誤 -->
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <!-- 只准連自己、Gemini 和 YouTube，金鑰送不到別的地方 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://www.youtube.com; connect-src 'self' https://generativelanguage.googleapis.com; img-src 'self' data: blob: https://i.ytimg.com; frame-src https://www.youtube.com; style-src 'self' 'unsafe-inline'; font-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://www.youtube.com; connect-src 'self' https://generativelanguage.googleapis.com; img-src 'self' data: blob: https://i.ytimg.com; frame-src https://www.youtube.com; style-src 'self' 'unsafe-inline'; font-src 'self'; worker-src 'self' blob:; media-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'none'">
 <title>單字怪獸</title>
 <meta name="description" content="從 YouTube、文章、PDF 和圖片裡學單字：點字看意思，聽原聲，照記憶曲線複習，把小怪獸養大。">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#69b9d6" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0d2635" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f7f2ec">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
-<link rel="preload" href="vendor/font/fusion-pixel-12px-tc.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=261223045207">
+<link rel="stylesheet" href="style.css?v=261224134451">
 </head>
 <body>
 <nav id="tabs" aria-label="主選單"></nav>
@@ -24,6 +22,6 @@
 <dialog id="dlg"></dialog>
 <div id="toast" role="status" aria-live="polite"></div>
 <noscript>這個頁面需要打開 JavaScript 才能用。</noscript>
-<script type="module" src="app.js?v=261223045207"></script>
+<script type="module" src="app.js?v=261224134451"></script>
 </body>
 </html>

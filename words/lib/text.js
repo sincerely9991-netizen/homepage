@@ -182,11 +182,13 @@ export function anyTime(v) {
 
 const PACE = { en: 0.075, ja: 0.17, ko: 0.14 }; // 一個字母（字）大約講幾秒
 const END = /[.!?。！？…]+["”’」』）)\]]*/g;
-/** 把字幕（一小段一小段，各有開始時間）排成句子。一句從哪個字開始，就用那個字的時間 */
-export function cuesToSentences(cues, lang) {
+const MOST = { en: 110, ja: 42, ko: 60 }; // 一行最多幾個字，超過就在逗號的地方換行
+/** 把一段段字幕接成一長串，並記下每個字是第幾秒講的 */
+function lay(cues, lang) {
   const pace = PACE[lang] || 0.1;
   const glue = lang === 'ja' ? '' : ' ';
-  const most = lang === 'ja' ? 48 : lang === 'ko' ? 70 : 130;
+  const speed = cues.slice(0, -1).map((c, i) => (cues[i + 1].t - c.t) / (c.x.length || 1)).filter((v) => v > 0).sort((a, b) => a - b);
+  const usual = speed[speed.length >> 1] || pace; // 這部影片平常講多快
   let text = '';
   const at = []; // 每個字的時間
   const cut = new Set(); // 這裡停頓很久，或換人說話，一定要斷開
@@ -195,7 +197,7 @@ export function cuesToSentences(cues, lang) {
     const turn = /^\s*(>>|[-–—]\s)/.test(c.x);
     const x = c.x.replace(/^\s*(>>|[-–—]\s)\s*/, '').replace(/\s+/g, ' ').trim();
     if (!x) return;
-    const next = cues[i + 1]?.t ?? Infinity;
+    const next = cues[i + 1]?.t ?? c.t + Math.max(1.2, x.length * Math.min(usual, pace * 1.6)); // 最後一段照平常的語速估
     const long = Math.min(next - c.t, Math.max(1.2, x.length * pace * 1.6)); // 後面有空白時，不把整段空白都算進去
     if (text) {
       if (glue) at.push(at[at.length - 1]); // 中間的空格算前一段的
@@ -207,6 +209,23 @@ export function cuesToSentences(cues, lang) {
     for (let k = 0; k < x.length; k++) at.push(c.t + (long > 0 && long < Infinity ? (long * k) / x.length : 0));
     text += x;
   });
+  return { text, at, cut, seam, glue };
+}
+/** 每句的結尾：講完就停，不拖到下一句 */
+function closeAll(out, lang) {
+  out.forEach((q, i) => {
+    const self = q.t + Math.max(1, q.x.length * (PACE[lang] || 0.1) * 1.35);
+    const next = out[i + 1]?.t ?? Infinity;
+    q.t = +q.t.toFixed(2);
+    q.e = +Math.max(q.t + 0.8, Math.min(next, Math.max(self, Math.min(next, q.t + 3)))).toFixed(2);
+  });
+  return out;
+}
+
+/** 把字幕（一小段一小段，各有開始時間）排成句子。一句從哪個字開始，就用那個字的時間 */
+export function cuesToSentences(cues, lang) {
+  const { text, at, cut, seam, glue } = lay(cues, lang);
+  const most = MOST[lang] || 90;
   if (!text) return [];
   for (const m of text.matchAll(END)) {
     const z = m.index + m[0].length;
@@ -224,7 +243,7 @@ export function cuesToSentences(cues, lang) {
   let a = 0;
   for (const b of ends) {
     // 太長就再切：先找逗號，沒有就用字幕本來的接縫
-    while (b - a > most || (at[Math.min(b, text.length) - 1] - at[a] > 14 && b - a > 30)) {
+    while (b - a > most || (at[Math.min(b, text.length) - 1] - at[a] > 11 && b - a > 30)) {
       const lim = Math.min(b - 8, a + most);
       const comma = [...text.slice(a + 15, lim).matchAll(/[,;:]\s+|[、，；：]\s*/g)].pop(); // 1,000 和 3:30 不切
       const joint = seam.filter((k) => k > a + 10 && k < lim).pop();
@@ -236,13 +255,52 @@ export function cuesToSentences(cues, lang) {
     add(a, b);
     a = b;
   }
-  out.forEach((q, i) => {
-    const self = q.t + Math.max(1, q.x.length * pace * 1.35);
-    const next = out[i + 1]?.t ?? Infinity;
-    q.t = +q.t.toFixed(2);
-    q.e = +Math.max(q.t + 0.8, Math.min(next, Math.max(self, Math.min(next, q.t + 3)))).toFixed(2);
-  });
-  return out;
+  return closeAll(out, lang);
+}
+
+/** 這些句子是不是沒有標點、好幾句黏在一起（自動字幕常這樣） */
+export function bare(list, lang) {
+  if (list.reduce((n, s) => n + s.x.length, 0) < (lang === 'en' ? 60 : 25)) return false;
+  return list.filter((s) => !/[.!?。！？…,、，;:：♪][\s"'”’」』）)\]]*$/.test(s.x)).length > list.length * 0.4;
+}
+
+/** AI 幫忙加好標點、分好行以後，照原本的字幕找出每一行是第幾秒開始的。
+ *  AI 亂改字、漏字太多就回傳 null，留著原來的 */
+export function recut(cues, lines, lang) {
+  const { text, at } = lay(cues, lang);
+  const key = (x) => x.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  let S = '';
+  const time = [];
+  for (let i = 0; i < text.length; i++) {
+    const c = key(text[i]);
+    if (c) (S += c[0]), time.push(at[i]);
+  }
+  const out = [];
+  let ptr = 0; // 原文對到哪裡了
+  let good = 0;
+  for (const raw of lines) {
+    const x = raw.replace(/\s+/g, ' ').trim();
+    const l = key(x);
+    if (!l) continue;
+    let p = -1;
+    for (const k of [16, 9, 5]) {
+      const h = l.slice(0, k);
+      const q = S.indexOf(h, Math.max(0, ptr - 4));
+      if (q >= 0 && q <= ptr + (h.length < 9 ? 12 : 160)) {
+        p = q;
+        break;
+      }
+    }
+    if (p >= 0) good += l.length;
+    else p = Math.min(ptr, S.length - 1);
+    const tail = l.slice(-8);
+    const z = S.indexOf(tail, Math.max(p, p + l.length - tail.length - 20));
+    ptr = Math.min(S.length, z >= 0 && z <= p + l.length + 20 ? z + tail.length : p + l.length);
+    out.push({ t: Math.max(time[p], out[out.length - 1]?.t ?? 0), e: 0, x });
+  }
+  if (!out.length || good < ptr * 0.8 || ptr < S.length * 0.6) return null;
+  if (ptr < S.length - 12) out.push(...cuesToSentences(cues, lang).filter((s) => s.t >= time[ptr] - 0.01)); // AI 寫到一半斷掉，後面先用原來的
+  return closeAll(out, lang);
 }
 
 /** 對時：fix 是 [{ t: 原本幾秒, d: 要加幾秒 }]。一個點就整部平移，兩個點以上中間按比例 */

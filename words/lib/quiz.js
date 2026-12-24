@@ -1,6 +1,6 @@
 // 出題。越不熟的字出越簡單的題（選意思），越熟的字出越難的題（自己寫、造句）。
-import { blank, findWord, norm, tokens } from './text.js?v=261223045207';
-import { stage } from './srs.js?v=261223045207';
+import { blank, findWord, norm, tokens } from './text.js?v=261224134451';
+import { stage } from './srs.js?v=261224134451';
 
 /** 錯的選項從哪裡來：你存的字，加上素材裡標出來的生字 */
 export function poolOf(words, sources) {

@@ -1,8 +1,8 @@
 // 和 Gemini 说话。密钥只从这台设备直接发给 Google，不经过别的服务器。
 
-import { anyTime } from './text.js?v=261223045207';
+import { anyTime } from './text.js?v=261224134451';
 
-const BASE = 'https://generativelanguage.googleapis.com/v1beta';
+export const BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
 export class AIError extends Error {
   constructor(code, detail = '') {
@@ -31,9 +31,12 @@ export const explain = (e) => SAY[e?.code] || '出了點問題，再試一次。
 // ── 选模型：名字会一直换，所以每次检查密钥时现查 ──
 export function pickModels(list) {
   const got = [];
+  const voice = [];
   for (const m of list) {
     const id = String(m.name || '').replace(/^models\//, '');
     if (!(m.supportedGenerationMethods || []).includes('generateContent')) continue;
+    const s = id.match(/^gemini-(\d+(?:\.\d+)?)-(flash-lite|flash|pro)(?:-preview)?-tts/);
+    if (s) voice.push({ id, v: +s[1], k: ['flash', 'flash-lite', 'pro'].indexOf(s[2]) });
     const k = id.match(/^gemini-(?:(\d+(?:\.\d+)?)-)?(flash-lite|flash|hydrogen|helium)(-preview.*|-\d{3})?$/);
     if (k && (k[1] || !/flash/.test(k[2]))) got.push({ id, kind: k[2], v: +(k[1] || 99), pre: /preview/.test(id) });
   }
@@ -45,6 +48,7 @@ export function pickModels(list) {
     big: [...full, ...he, ...lite.slice(0, 1)], // 認圖片、從頭聽影片
     small: [...lite, ...full.slice(0, 1), ...he], // 查單字、翻譯：次數多，用額度比較多的
     read: [...he, ...lite.slice(0, 1), ...h, ...full.slice(0, 1)], // 讀影片的逐字稿：新的模型排前面
+    voice: voice.sort((x, y) => (x.k === 2) - (y.k === 2) || y.v - x.v || x.k - y.k).slice(0, 5).map((m) => m.id), // 唸出聲音；每個模型的免費次數分開算
     at: Date.now(),
   };
 }
@@ -97,7 +101,7 @@ export function objectScanner(onObject) {
   };
 }
 
-function reason(status, body) {
+export function reason(status, body) {
   const text = JSON.stringify(body || {});
   if (/API_KEY_INVALID|API key not valid|API key expired/i.test(text)) return 'key';
   if (status === 401) return 'key';
@@ -283,7 +287,8 @@ export async function transcribe({ key, models, vid, a, b, first, onLine, onTry,
   const read = [{ ...file, videoMetadata: { contentLayers: ['TRANSCRIPT'] } }, { text: `You were given this video's timestamped transcript. Copy the part from ${clock(a)} to ${clock(b)}, segment by segment, one segment per line:
 TIME|text
 - TIME is the segment's start time, copied character for character from the transcript, decimals included. Never convert, round, estimate or re-time it.
-- text is that segment's text, unchanged and in its original language. Do not merge, split, reorder, correct, translate or skip segments.
+- text is that segment's words, unchanged and in the original language. Do not merge, split, reorder, correct, translate or skip segments.
+- But always write normal punctuation and capital letters, even if the transcript has none: put a full stop, question mark or exclamation mark (。？！ in Japanese) exactly where each sentence ends, also in the middle of a segment, and commas where a speaker would pause. A segment that stops in mid-sentence gets no full stop.
 - Nothing else: no headings, no comments.
 If you were not given a transcript, output only the word NONE. If you were, but nobody speaks in that part, output only the word SILENT. Never invent speech or times.` }];
   const near = Math.min(b, a + 300); // 用聽的，一次聽太長時間會越跑越偏，所以五分鐘一段
@@ -320,6 +325,19 @@ If nobody speaks in that range, output nothing.` }];
   if (!r.cut) scan('\n'); // 最後一行補上換行，才會被拆出來
   onWin?.(r.plan.id);
   return { ...r, upto: r.plan.near || b };
+}
+
+/** 沒有標點的逐字稿：分成一句一行，加上標點。字不能改，時間才對得回去 */
+export function punctuate({ key, models, text, lang, onText }) {
+  const most = lang === 'en' ? 'about 18 words' : 'about 35 characters';
+  const ask1 = `This is part of a video transcript in ${{ en: 'English', ja: 'Japanese', ko: 'Korean' }[lang] || 'its original language'} with the sentence breaks missing. Rewrite it with one sentence per line.
+- Add normal punctuation${lang === 'en' ? ' and capital letters' : ''}. End every sentence with . ? or !${lang === 'ja' ? ' (use 。？！)' : ''}
+- Keep every word exactly, in the same order. Do not correct, translate, add, drop or summarize anything.
+- Break a sentence longer than ${most} at a natural pause, and end that line with a comma.
+- Output only the lines: no numbers, no blank lines, no comments.
+
+${text}`;
+  return ask({ key, models: models?.small, parts: [{ text: ask1 }], onText });
 }
 
 const KANA = `- "f" (Japanese only): the reading of every run of kanji in the sentence, in order, as pairs ["kanji exactly as in the sentence","hiragana"]. Kanji only, without okurigana: 取り替える → ["取","と"],["替","か"]. Choose the reading that fits this sentence.`;

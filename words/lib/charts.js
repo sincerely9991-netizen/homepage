@@ -1,5 +1,5 @@
 // 两张图：一个词的记忆曲线；接下來 7 天每天要複習幾個。
-import { curve, recall, dayStart, DAY, TARGET } from './srs.js?v=261223045207';
+import { curve, recall, dayStart, DAY, TARGET } from './srs.js?v=261224134451';
 
 export const md = (t) => {
   const d = new Date(t);
@@ -32,33 +32,25 @@ export function drawCurve(box, w, now = Date.now()) {
     svg.append(el('line', { x1: L, x2: W - R, y1: Y(TARGET), y2: Y(TARGET), class: 'ref' }));
     svg.append(el('text', { x: L - 7, y: Y(TARGET) + 4, 'text-anchor': 'end', class: 'tick' }, '80%'));
 
-    // 像素線：每 3px 畫一格，落差大的地方往下補滿
-    const S = 3;
-    const pixels = (from, to) => {
-      let d = '';
-      let prev = null;
-      for (let x = Math.round(X(from) / S) * S; x <= X(to); x += S) {
-        const y = Math.round(Y(at(Math.min(end, Math.max(x0, x0 + ((x - L) / (W - L - R)) * (end - x0))))) / S) * S;
-        const top = prev == null ? y : Math.min(y, prev);
-        const h = prev == null ? S : Math.max(S, Math.abs(y - prev));
-        d += `M${x} ${top}h${S}v${h}h-${S}z`;
-        prev = y;
-      }
-      return d;
+    const draw = (from, to) => {
+      const p = [];
+      for (let x = X(from); x < X(to); x += 2) p.push([x, x0 + ((x - L) / (W - L - R)) * (end - x0)]);
+      p.push([X(to), to]);
+      return 'M' + p.map(([x, t]) => `${x.toFixed(1)} ${Y(at(Math.min(end, Math.max(x0, t)))).toFixed(1)}`).join('L');
     };
-    svg.append(el('path', { d: pixels(now, end), class: 'curve later' }));
-    svg.append(el('path', { d: pixels(x0, now), class: 'curve' }));
+    svg.append(el('path', { d: draw(now, end), class: 'curve later' }));
+    svg.append(el('path', { d: draw(x0, now), class: 'curve' }));
 
     const xn = X(now);
     svg.append(el('line', { x1: xn, x2: xn, y1: T - 4, y2: H - B, class: 'now' }));
     svg.append(el('text', { x: Math.min(Math.max(xn, L + 14), W - R - 14), y: T - 9, 'text-anchor': 'middle', class: 'lab' }, '今天'));
     for (const m of marks) {
-      const c = el('rect', { x: X(m.t) - 5, y: Y(1) - 5, width: 10, height: 10, class: m.g === 0 ? 'dot miss' : 'dot' });
+      const c = el('circle', { cx: X(m.t), cy: Y(1), r: 5, class: m.g === 0 ? 'dot miss' : 'dot' });
       svg.append(c);
     }
     const xd = X(Math.max(w.due, now));
     if (w.due > now) {
-      svg.append(el('rect', { x: X(w.due) - 5, y: Y(at(w.due)) - 5, width: 10, height: 10, class: 'dot goal' }));
+      svg.append(el('circle', { cx: X(w.due), cy: Y(at(w.due)), r: 5, class: 'dot goal' }));
       svg.append(el('text', { x: Math.min(xd + 9, W - R - 96), y: Y(at(w.due)) - 9, class: 'lab' }, md(w.due) + ' 複習'));
     }
     svg.append(el('text', { x: L, y: H - 9, class: 'tick' }, md(x0) + ' 加入'));

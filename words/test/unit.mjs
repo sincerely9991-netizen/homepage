@@ -6,6 +6,7 @@ import * as T from '../lib/text.js';
 import { objectScanner, lineScanner, pickModels } from '../lib/ai.js';
 import { joinLines } from '../lib/files.js';
 import { samples } from '../lib/samples.js';
+import { pickVoice, toWav } from '../lib/voice.js';
 
 const day0 = new Date(2026, 11, 22, 21, 0).getTime();
 const at = (d, h = 9) => new Date(2026, 11, 22 + d, h).getTime();
@@ -130,6 +131,7 @@ test('自动选模型：取最新的 Flash，不选画图、语音那些', () =>
   assert.equal(r.small[0], 'gemini-3.5-flash-lite');
   const n = pickModels([m('gemini-3.8-flash'), m('gemini-3.5-flash-lite'), m('gemini-helium'), m('gemini-4-hydrogen'), m('gemini-4-carbon'), m('gemini-flash-latest')]);
   assert.deepEqual(n.read, ['gemini-helium', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-3.8-flash']);
+  assert.deepEqual(pickModels([m('gemini-3.8-flash'), m('gemini-2.5-pro-preview-tts'), m('gemini-2.5-flash-preview-tts'), m('gemini-3.8-flash-lite-tts'), m('gemini-3.1-flash-tts-preview'), m('gemini-3.8-flash-tts')]).voice, ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts', 'gemini-3.1-flash-tts-preview', 'gemini-2.5-flash-preview-tts', 'gemini-2.5-pro-preview-tts']);
   assert.equal(pickModels([m('gemini-4-pro')]), null);
 });
 test('PDF 断行拼回段落', () => {
@@ -199,4 +201,48 @@ test('假名：送假名不標、對不上的不標、不影響點字', () => {
 test('認出同一句話：切法不同也認得', () => {
   assert.ok(T.alike('And now we start again.', 'so this is it and now we start again with him')[0] > 0.9);
   assert.ok(T.alike('And now we start again.', 'The trunk is really long.')[0] < 0.3);
+});
+
+test('沒標點的字幕：分行以後，每行對回原本的秒數', () => {
+  const raw = '今日は京都の町家を見に行きますこの柱は百年前のものですとても太いですね傷んだところだけ直しました'.split('');
+  const cues = [];
+  for (let i = 0; i < raw.length; i += 9) cues.push({ t: i * 0.17, x: raw.slice(i, i + 9).join('') });
+  assert.ok(T.bare(T.cuesToSentences(cues, 'ja'), 'ja'));
+  const lines = ['今日は京都の町家を見に行きます。', 'この柱は百年前のものです。', 'とても太いですね。', '傷んだところだけ直しました。'];
+  const s = T.recut(cues, lines, 'ja');
+  assert.deepEqual(s.map((k) => k.x), lines);
+  const real = [0, 15, 27, 35].map((k) => k * 0.17);
+  s.forEach((k, i) => assert.ok(Math.abs(k.t - real[i]) < 0.35, `${k.t} ${real[i]}`));
+  assert.ok(!T.bare(s, 'ja'));
+  assert.equal(T.recut(cues, ['全然違う話をしています。', '関係のない文章です。'], 'ja'), null, '內容被改掉就不採用');
+  assert.equal(T.recut(cues, [], 'ja'), null);
+  const some = T.recut(cues, lines.slice(0, 3), 'ja'); // AI 寫到一半斷掉
+  assert.ok(some.length > 3 && some.every((k, i) => !i || k.t >= some[i - 1].t));
+});
+test('AI 漏掉幾個口頭禪，後面的時間不會跟著跑掉', () => {
+  const raw = 'um so the house is uh really old you know and the roof was um fixed last year by a carpenter from the next town he did a great job'.split(' ');
+  const cues = [];
+  for (let i = 0; i < raw.length; i += 6) cues.push({ t: i * 0.4, x: raw.slice(i, i + 6).join(' ') });
+  const s = T.recut(cues, ['So the house is really old, you know.', 'And the roof was fixed last year by a carpenter from the next town.', 'He did a great job.'], 'en');
+  assert.ok(Math.abs(s[2].t - 25 * 0.4) < 0.6, String(s[2]?.t));
+});
+test('有標點的不用重新斷句', () => {
+  assert.ok(!T.bare([{ x: 'This is a full sentence that ends well.' }, { x: 'And here is another one, right?' }], 'en'));
+  assert.ok(!T.bare([{ x: 'Short.' }], 'en'));
+});
+test('裝置的聲音：避開搞怪的，挑最自然的', () => {
+  const v = (name, lang = 'ja-JP', d = false) => ({ name, lang, default: d });
+  assert.equal(pickVoice([v('Eddy (日文（日本）)'), v('Flo (日文（日本）)'), v('Grandma (日文（日本）)'), v('Kyoko'), v('Samantha', 'en-US')], 'ja').name, 'Kyoko');
+  assert.equal(pickVoice([v('Kyoko'), v('Google 日本語')], 'ja').name, 'Google 日本語');
+  assert.equal(pickVoice([v('Kyoko'), v('Kyoko (Enhanced)'), v('Google 日本語')], 'ja').name, 'Kyoko (Enhanced)');
+  assert.equal(pickVoice([v('Samantha', 'en-US')], 'ja'), null);
+});
+test('語音檔：去掉頭尾空白，全是空白的不要', () => {
+  const pcm = new Int16Array(24000 * 2);
+  for (let i = 12000; i < 24000; i++) pcm[i] = Math.sin(i / 8) * 9000;
+  const w = toWav(new Uint8Array(pcm.buffer), 24000);
+  assert.equal(new TextDecoder().decode(w.slice(0, 4)), 'RIFF');
+  const sec = (w.length - 44) / 48000;
+  assert.ok(sec > 0.6 && sec < 0.8, String(sec));
+  assert.equal(toWav(new Uint8Array(48000), 24000), null);
 });

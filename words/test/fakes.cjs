@@ -27,6 +27,18 @@ window.__said = [];
 window.SpeechSynthesisUtterance = class { constructor(t) { this.text = t; } };
 Object.defineProperty(window, 'speechSynthesis', { value: { getVoices: () => ['en-US','ja-JP','ko-KR'].map((lang) => ({ lang, name: lang, default: false })), cancel() { clearTimeout(this.t); }, speak(u) { window.__said.push([u.text, u.lang, u.rate]); this.t = setTimeout(() => u.onend && u.onend({}), 120); } } });`;
 
+// 記下真的播出來的聲音檔
+const PLAYED = `
+window.__played = [];
+const play0 = HTMLMediaElement.prototype.play;
+HTMLMediaElement.prototype.play = function () { if (this.src.startsWith('blob:')) window.__played.push([this.src, this.playbackRate]); return play0.call(this); };`;
+/** 半秒的嗶聲，前後各有半秒空白 */
+const beep = () => {
+  const b = Buffer.alloc(24000 * 3);
+  for (let i = 12000; i < 24000; i++) b.writeInt16LE(Math.round(Math.sin(i / 8) * 9000), i * 2);
+  return b.toString('base64');
+};
+
 const sse = (text, size = 60, reason = 'STOP') => {
   let out = '';
   for (let i = 0; i < text.length; i += size) out += 'data: ' + JSON.stringify({ candidates: [{ content: { parts: [{ text: text.slice(i, i + size) }] } }] }) + '\r\n\r\n';
@@ -36,6 +48,8 @@ const sse = (text, size = 60, reason = 'STOP') => {
 async function install(page, over = {}) {
   const seen = [];
   await page.addInitScript(SPEECH);
+  await page.addInitScript(PLAYED);
+  if (!over.plain) await page.addInitScript(() => localStorage.getItem('word-monsters.set') || localStorage.setItem('word-monsters.set', '{"hint":true}')); // 多數測試要用「挑出來的字」
   await page.route('https://www.youtube.com/iframe_api', (r) => r.fulfill({ contentType: 'text/javascript', body: YT }));
   await page.route('https://i.ytimg.com/**', (r) => r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 90"><rect width="160" height="90" fill="#9ab"/></svg>' }));
   const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
@@ -45,11 +59,12 @@ async function install(page, over = {}) {
     const url = q.url();
     const key = q.headers()['x-goog-api-key'];
     if (key === 'bad') return r.fulfill({ status: 400, headers: cors, json: { error: { code: 400, message: 'API key not valid. Please pass a valid API key.', details: [{ reason: 'API_KEY_INVALID' }] } } });
-    if (/\/models\?/.test(url)) return r.fulfill({ headers: cors, json: { models: ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-helium', 'gemini-4-hydrogen', 'gemini-4-carbon'].map((n) => ({ name: 'models/' + n, supportedGenerationMethods: ['generateContent'] })) } });
+    if (/\/models\?/.test(url)) return r.fulfill({ headers: cors, json: { models: ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-helium', 'gemini-4-hydrogen', 'gemini-4-carbon', ...(over.voice ? ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts', 'gemini-2.5-flash-preview-tts'] : [])].map((n) => ({ name: 'models/' + n, supportedGenerationMethods: ['generateContent'] })) } });
     const body = q.postDataJSON();
     const text = body.contents[0].parts.map((p) => p.text || '').join('');
     const call = { model: url.match(/models\/([^:]+)/)[1], body, text };
     seen.push(call);
+    if (/-tts/.test(call.model)) return r.fulfill({ headers: cors, ...(over.voice(call, seen) || { json: { candidates: [{ finishReason: 'STOP', content: { parts: [{ inlineData: { mimeType: 'audio/L16;codec=pcm;rate=24000', data: beep() } }] } }] } }) });
     const custom = over.answer?.(call, seen);
     if (custom === 'hang') return; // 一直不回
     if (custom) return r.fulfill({ headers: cors, ...custom });
@@ -66,6 +81,7 @@ async function install(page, over = {}) {
       out = cues.map(([t, x]) => `${mm((hear && over.relative ? 0 : a) + t)}|${x}`).join('\n');
     }
     else if (/This image is a page/.test(text)) out = '{"x":"柱の根元が腐朽していた。","zh":"柱子的根部已經腐朽。","w":[["腐朽","腐朽","ふきゅう","專業","名","腐爛"],["根元","根元","ねもと","N2","名","根部"]]}';
+    else if (/with the sentence breaks missing/.test(text)) out = over.cut;
     else if (/Give the readings of the kanji/.test(text)) out = text.split('\n\n').pop().split('\n').map((l) => { const [, i, x] = l.match(/^(\d+)\. (.*)$/); return JSON.stringify({ i: +i, f: [...x.matchAll(/[一-龥]+/g)].map((k) => [k[0], 'よみ']) }); }).join('\n');
     else if (/write one example sentence for each/.test(text)) out = text.split('\n\n').pop().split('\n').map((l) => { const [, i, w] = l.match(/^(\d+)\. (.+?) \(/); return JSON.stringify({ i: +i, x: `Although it was late, the ${w} was still there.`, xz: `雖然很晚了，${w} 還在那裡。`, sf: w, pat: 'Although ＿＿, ＿＿ was still ＿＿.', pz: '雖然……，還是……' }); }).join('\n');
     else if (/follows this pattern|to translate this/.test(text)) out = /into Chinese/.test(text) ? '{"score":2,"fixed":"雖然很晚了，它還在。","zh":"","better":"","tip":"although 是「雖然」。"}' : '{"score":2,"fixed":"Although it rained, the trunk was still dry.","zh":"雖然下雨了，樹幹還是乾的。","better":"Rain or not, the trunk stayed bone-dry.","tip":"although 後面要接完整的句子。"}';

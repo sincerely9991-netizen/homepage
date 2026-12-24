@@ -7,22 +7,22 @@ const N = 20;
 // 三种语言三种属性：英语是火，日语是水，韩语是草。[主色, 暗色, 亮色, 点缀]
 const COLORS = {
   en: [
-    ['#ff8468', '#d95b43', '#ffe3d8', '#fff4ee'],
-    ['#f7a78f', '#d07a66', '#fff0ea', '#2fa79b'],
-    ['#ef6f8d', '#bf4a69', '#ffdde4', '#9be8e4'],
+    ['#ef9078', '#cf6a54', '#fde6dc', '#fff6f0'],
+    ['#f3b49f', '#d38c78', '#fff1ea', '#a88f7c'],
+    ['#e58a9a', '#c0647a', '#fde2e6', '#f6d9c8'],
   ],
   ja: [
-    ['#4fa9f0', '#2b7cc4', '#d3efff', '#d9bcff'],
-    ['#5fd0d6', '#2f9fa9', '#e0fbf5', '#ff8fa0'],
-    ['#7b86ee', '#515bc4', '#dde0ff', '#7fe3f2'],
+    ['#8db4dc', '#6489b8', '#e6f0fa', '#e3cdee'],
+    ['#a7bfe0', '#7b96c0', '#eef4fb', '#f2a5a5'],
+    ['#a3a0dc', '#7a76b8', '#eae8fa', '#f3d2c4'],
   ],
   ko: [
-    ['#6cc45a', '#41973a', '#e2f7b8', '#ff8f7a'],
-    ['#93cf77', '#66a650', '#effbe2', '#f08fbb'],
-    ['#46bd8c', '#268a64', '#cff7de', '#ffa58f'],
+    ['#9dbd86', '#739660', '#edf5e0', '#ee9d8a'],
+    ['#b5c99a', '#8aa270', '#f4f9ea', '#e5a3bd'],
+    ['#8fb08d', '#668a67', '#e5f1e2', '#f2b7a2'],
   ],
 };
-const INK = '#1f3b42';
+const INK = '#4b3a32';
 
 export function hash(s) {
   let h = 2166136261;
@@ -162,8 +162,8 @@ export function grid(lang, word, stage, hatching = false) {
       // 描边
       if (!v && [[0, 1], [0, -1], [1, 0], [-1, 0]].some(([a, b]) => g[y + a]?.[x + b])) out[y][x] = 7;
     }
-  const mix = stage === 0 ? '#cfe3e2' : pal[1];
-  const map = { 1: pal[0], 2: pal[1], 3: stage === 0 ? '#fafffe' : pal[2], 4: pal[3], 5: '#ff9d9d', 6: mix, 7: INK, 8: '#ffffff', 9: INK };
+  const mix = stage === 0 ? '#ead9cb' : pal[1];
+  const map = { 1: pal[0], 2: pal[1], 3: stage === 0 ? '#fffdf9' : pal[2], 4: pal[3], 5: '#ff9d9d', 6: mix, 7: INK, 8: '#ffffff', 9: INK };
   return out.map((r) => r.map((v) => map[v] || null));
 }
 
@@ -192,6 +192,3 @@ export function monster(lang, word, stage, hatching = false) {
   if (!memo.has(k)) memo.set(k, svgOf(grid(lang, word, stage, hatching)));
   return memo.get(k);
 }
-
-/** 用字符画图标：每行一个字符串，# 是有颜色的格子 */
-export const icon = (rows) => svgOf(rows.trim().split('\n').map((r) => [...r.trim()].map((c) => (c === '#' ? 'currentColor' : null))), 'ic');

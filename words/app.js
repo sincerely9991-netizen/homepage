@@ -1,15 +1,16 @@
 // 單字怪獸：所有畫面和按鈕。算法在 lib/ 裡，這裡只管「看到什麼、按了會怎樣」。
-import * as srs from './lib/srs.js?v=261223045207';
-import * as T from './lib/text.js?v=261223045207';
-import * as store from './lib/store.js?v=261223045207';
-import * as ai from './lib/ai.js?v=261223045207';
-import { Player, speak } from './lib/player.js?v=261223045207';
-import { drawCurve, week, weekHTML, md } from './lib/charts.js?v=261223045207';
-import { poolOf, make, shuffle, rounds, glueBack } from './lib/quiz.js?v=261223045207';
-import { monster, icon } from './lib/monster.js?v=261223045207';
-import { mountScene } from './lib/scene.js?v=261223045207';
-import { samples } from './lib/samples.js?v=261223045207';
-import { openPdf, pageText, pageImage, shrink, base64 } from './lib/files.js?v=261223045207';
+import * as srs from './lib/srs.js?v=261224134451';
+import * as T from './lib/text.js?v=261224134451';
+import * as store from './lib/store.js?v=261224134451';
+import * as ai from './lib/ai.js?v=261224134451';
+import { Player } from './lib/player.js?v=261224134451';
+import * as voice from './lib/voice.js?v=261224134451';
+import { drawCurve, week, weekHTML, md } from './lib/charts.js?v=261224134451';
+import { poolOf, make, shuffle, rounds, glueBack } from './lib/quiz.js?v=261224134451';
+import { monster } from './lib/monster.js?v=261224134451';
+import { mountScene } from './lib/scene.js?v=261224134451';
+import { samples } from './lib/samples.js?v=261224134451';
+import { openPdf, pageText, pageImage, shrink, base64 } from './lib/files.js?v=261224134451';
 
 const $ = (q, el = document) => el.querySelector(q);
 const $$ = (q, el = document) => [...el.querySelectorAll(q)];
@@ -18,46 +19,49 @@ const str = (v, n = 200) => (typeof v === 'string' || typeof v === 'number' ? St
 const app = $('#app');
 const dlg = $('#dlg');
 
+const stroke = (d, more = '') => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/>${more}</svg>`;
+const solid = (d) => `<svg class="ic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="${d}"/></svg>`;
 const I = {
-  film: icon('############\n#..........#\n#..##......#\n#..####....#\n#..######..#\n#..######..#\n#..####....#\n#..##......#\n#..........#\n############'),
-  egg: icon('....####....\n...#....#...\n..#......#..\n..#..##..#..\n.#...##...#.\n.#........#.\n.#.##.....#.\n.#.##..##.#.\n.#.....##.#.\n..#......#..\n...######...'),
-  star: icon('.....##.....\n.....##.....\n....####....\n############\n.##########.\n..########..\n...######...\n..########..\n..###..###..\n.##......##.'),
-  gear: icon('....####....\n.##.####.##.\n.##########.\n..########..\n####....####\n###......###\n###......###\n####....####\n..########..\n.##########.\n.##.####.##.\n....####....'),
-  play: icon('.##.....\n.####...\n.######.\n.#######\n.#######\n.######.\n.####...\n.##.....'),
-  pause: icon('.##..##.\n.##..##.\n.##..##.\n.##..##.\n.##..##.\n.##..##.\n.##..##.\n.##..##.'),
-  prev: icon('........\n##....##\n##..####\n########\n########\n##..####\n##....##\n........'),
-  next: icon('........\n##....##\n####..##\n########\n########\n####..##\n##....##\n........'),
-  back: icon('...#....\n..##....\n.#######\n########\n.#######\n..##....\n...#....\n........'),
-  shut: icon('##....##\n###..###\n.######.\n..####..\n..####..\n.######.\n###..###\n##....##'),
-  sound: icon('....#...#...\n...##....#..\n#####..#..#.\n#####...#.#.\n#####...#.#.\n#####..#..#.\n...##....#..\n....#...#...'),
-  home: icon('.....##.....\n....####....\n...######...\n..########..\n.##########.\n############\n..########..\n..###..###..\n..###..###..\n..###..###..'),
-  lib: icon('.##.##......\n.##.##.##...\n.##.##.##...\n.##.##..##..\n.##.##..##..\n.##.##...##.\n.##.##...##.\n############\n############'),
-  page: icon('########....\n#......##...\n#.####.###..\n#........#..\n#.######.#..\n#........#..\n#.######.#..\n#........#..\n#.####...#..\n##########..'),
-  book: icon('.####..####.\n#....##....#\n#.##.##.##.#\n#....##....#\n#.##.##.##.#\n#....##....#\n#.##.##.##.#\n#....##....#\n############'),
-  photo: icon('############\n#..........#\n#.##.......#\n#.##...#...#\n#.....###..#\n#..#.#####.#\n#.########.#\n#..........#\n############'),
-  mix: icon('##########\n#........#\n#.##..##.#\n#.##..##.#\n#........#\n#........#\n#.##..##.#\n#.##..##.#\n#........#\n##########'),
-  match: icon('####......\n####......\n####......\n.#........\n.#####....\n.....#....\n......####\n......####\n......####'),
-  cloze: icon('###.######\n..........\n##......##\n..######..\n..........\n#####.####\n..........\n####.###..'),
-  make: icon('.......##.\n......####\n.....####.\n....####..\n...####...\n..####....\n.###......\n##.#......\n###.......'),
-  order: icon('######....\n######....\n..........\n....######\n....######\n..........\n######....\n######....'),
-  listen: icon('..######..\n.#......#.\n#........#\n#........#\n###....###\n###....###\n###....###\n.##....##.'),
-  fill: icon('...##.....\n..####....\n..#..#....\n.##..##...\n.######...\n##....##..\n##....##..\n..........\n.....#####'),
-  mean: icon('##.#######\n##........\n..........\n##.#######\n##........\n..........\n##.#######\n##........'),
-  toZh: icon('.......#....\n.......##...\n###########.\n###########.\n.......##...\n.......#....\n............\n.####.####..\n............\n.##.######..'),
-  toFx: icon('....#.......\n...##.......\n.###########\n.###########\n...##.......\n....#.......\n............\n..####.####.\n............\n..######.##.'),
-  pattern: icon('########....\n#......#....\n#.####.#....\n#......#....\n#.###..#####\n#......#...#\n########.#.#\n....#......#\n....#.####.#\n....########'),
-  folder: icon('.####.......\n#....#......\n#.....#####.\n#..........#\n#..........#\n#..........#\n#..........#\n.##########.'),
-  more: icon('........\n........\n........\n##.##.##\n##.##.##\n........\n........\n........'),
+  film: stroke('M5.5 5h13A2.5 2.5 0 0 1 21 7.500v9a2.500 2.500 0 0 1-2.500 2.500h-13A2.500 2.500 0 0 1 3 16.500v-9A2.500 2.500 0 0 1 5.500 5zM10.200 9.200v5.600l4.800-2.800z'),
+  egg: stroke('M12 3.500c3.500 0 6.500 5 6.500 9.700a6.500 6.500 0 0 1-13 0C5.500 8.500 8.500 3.500 12 3.500zM5.800 11.500l2.600 1.600 2.400-1.900 2.500 1.900 2.400-1.900 2.500 1.600'),
+  star: stroke('M4.500 11a7.600 7.600 0 0 1 13.600-3.600L20 9.300M20 4.800v4.500h-4.500M19.500 13a7.600 7.600 0 0 1-13.600 3.600L4 14.700M4 19.200v-4.500h4.500'),
+  gear: stroke('M4 7.500h8.500M17.500 7.500H20M4 16.500h2.500M11.500 16.500H20', '<circle cx="15" cy="7.500" r="2.500"/><circle cx="9" cy="16.500" r="2.500"/>'),
+  play: solid('M8 5.600c0-.8.9-1.300 1.600-.9l9.200 6.400c.6.400.6 1.300 0 1.700l-9.200 6.400c-.7.500-1.600 0-1.600-.8z'),
+  pause: solid('M7.500 5h2.500c.6 0 1 .4 1 1v12c0 .6-.4 1-1 1H7.500c-.6 0-1-.4-1-1V6c0-.6.4-1 1-1zM14 5h2.500c.6 0 1 .4 1 1v12c0 .6-.4 1-1 1H14c-.6 0-1-.4-1-1V6c0-.6.4-1 1-1z'),
+  prev: stroke('M17.500 6.500L9.500 12l8 5.500zM6.500 6.500v11'),
+  next: stroke('M6.500 6.500l8 5.500-8 5.500zM17.500 6.500v11'),
+  back: stroke('M14.500 5.500L8 12l6.500 6.500'),
+  shut: stroke('M6.500 6.500l11 11M17.500 6.500l-11 11'),
+  sound: stroke('M4 9.800v4.400h3.300L12 18V6L7.300 9.800zM15.300 9.200a4 4 0 0 1 0 5.600M17.800 6.700a7.500 7.500 0 0 1 0 10.600'),
+  home: stroke('M4 11.200L12 4.500l8 6.700V19a1 1 0 0 1-1 1h-4.300v-5.300H9.300V20H5a1 1 0 0 1-1-1z'),
+  lib: stroke('M4.500 4.500h4v15h-4zM8.500 4.500h4v15h-4zM13.600 6l3.700-1 3.700 13.600-3.700 1z'),
+  page: stroke('M6.500 3.500H14l4 4v13H6.500zM14 3.500v4h4M9.500 12h5.500M9.500 15.500h5.500'),
+  book: stroke('M12 6.500C10 5 7 4.500 3.500 4.500v13.500c3.500 0 6.500.5 8.500 2 2-1.500 5-2 8.500-2V4.500C17 4.500 14 5 12 6.500zM12 6.500V20'),
+  photo: stroke('M5.500 5h13A1.500 1.500 0 0 1 20 6.500v11a1.500 1.500 0 0 1-1.500 1.500h-13A1.500 1.500 0 0 1 4 17.500v-11A1.500 1.500 0 0 1 5.500 5zM4 16l4.500-4.500 4 4 2-2L20 18', '<circle cx="15.300" cy="9.200" r="1.300"/>'),
+  mix: stroke('M4.500 4.500h6v6h-6zM13.500 4.500h6v6h-6zM4.500 13.500h6v6h-6zM13.500 13.500h6v6h-6z'),
+  match: stroke('M3.500 7h4M3.500 17h4M16.500 7h4M16.500 17h4M7.500 7l9 10M7.500 17l9-10'),
+  cloze: stroke('M4 7h16M4 17h3M17 17h3M9.500 14h5v6h-5z'),
+  make: stroke('M4.500 19.500l1-4.200L16 4.800a1.900 1.900 0 0 1 2.700 0l.5.500a1.900 1.900 0 0 1 0 2.700L8.700 18.500z'),
+  order: stroke('M4 6.500h9M9 12h11M4 17.500h7'),
+  listen: stroke('M4.500 15v-2.500a7.500 7.500 0 0 1 15 0V15M4.500 14.500h3v5H6a1.500 1.500 0 0 1-1.500-1.500zM19.500 14.500h-3v5H18a1.500 1.500 0 0 0 1.500-1.500z'),
+  fill: stroke('M4.500 17.500L9 6l4.500 11.500M6 14h6M16 17.500h4.500'),
+  mean: stroke('M9 6.500h11M9 12h11M9 17.500h11M4.500 6.500h.1M4.500 12h.1M4.500 17.500h.1'),
+  toZh: stroke('M4.500 12h14.500M13.500 6.500L19 12l-5.500 5.500'),
+  toFx: stroke('M19.500 12H5M10.500 6.500L5 12l5.500 5.500'),
+  pattern: stroke('M9 9h10.500v10.500H9zM6 15H4.500V4.500H15V6'),
+  folder: stroke('M3.500 6h6l2 2.500h9V19h-17z'),
+  more: solid('M5.500 10.400a1.600 1.600 0 1 1 0 3.200 1.600 1.600 0 0 1 0-3.200zM12 10.400a1.600 1.600 0 1 1 0 3.200 1.600 1.600 0 0 1 0-3.200zM18.500 10.400a1.600 1.600 0 1 1 0 3.200 1.600 1.600 0 0 1 0-3.200z'),
 };
 
 // ── 資料 ──
 const DB = { src: new Map(), word: new Map() };
-const SET = { key: '', models: null, min: { en: 'B1', ja: 'N2', ko: '3級' }, times: 1, auto: false, rate: 1, zh: true, kana: true, lang: '', folders: [], pal: '', size: 'm', ...store.readSettings() };
+const SET = { key: '', models: null, min: { en: 'B1', ja: 'N2', ko: '3級' }, times: 1, auto: false, rate: 1, zh: true, kana: true, hint: false, real: true, voice: 'Sulafat', lang: '', folders: [], pal: '', size: 'm', ...store.readSettings() };
 const POS = store.readPos(); // 每份素材看到哪裡
 const keepPos = (id, o) => ((POS[id] = { ...o, at: Date.now() }), store.savePos(POS));
 const applySize = () => ((document.documentElement.dataset.size = SET.size), (document.documentElement.dataset.kana = SET.kana ? 'on' : 'off'));
 applySize();
 const keepSet = () => store.saveSettings(SET);
+voice.setup(() => ({ key: SET.key, models: SET.models?.voice, name: SET.voice, on: SET.real }), (t) => toast(t));
 const full = () => toast('這台裝置存不下了，請先刪掉一些素材。');
 const saveSrc = (s) => (DB.src.set(s.id, s), (s.updated = Date.now()), store.put('src', s).catch(full));
 const saveWord = (w) => (DB.word.set(w.id, w), (w.updated = Date.now()), store.put('word', w).catch(full), w);
@@ -79,8 +83,8 @@ const when = (due) => {
 const okLevel = (l, lv) => T.rank(l, lv) >= T.rank(l, SET.min[l]);
 const lvTag = (lv) => (lv ? `<span class="lv">${esc(lv)}</span>` : '');
 const rdTag = (w) => (w.rd && w.rd !== w.w ? `<span class="rd">${esc(w.lang === 'en' ? `/${w.rd}/` : w.rd)}</span>` : '');
-const sayBtn = (text, lang) => `<button class="ico" data-do="say" data-text="${esc(text)}" data-lang="${lang}" aria-label="唸 ${esc(text)}">${I.sound}</button>`;
-const sayWord = (w) => sayBtn(w.lang === 'ja' && w.rd ? w.rd : w.w, w.lang);
+const sayBtn = (text, lang, hint = '') => `<button class="ico say" data-do="say" data-text="${esc(text)}" data-lang="${lang}"${hint ? ` data-hint="${esc(hint)}"` : ''} aria-label="唸 ${esc(text)}">${I.sound}</button>`;
+const sayWord = (w) => (w.lang === 'ja' && w.rd ? sayBtn(w.rd, 'ja', w.w) : sayBtn(w.w, w.lang)); // 日文唸假名才不會唸錯，漢字拿去提示重音
 const langTag = () => (SET.lang ? ` <a class="lv" href="#/" aria-label="現在只看${name(SET.lang)}，到首頁可以換">${name(SET.lang)}</a>` : '');
 /** 剛加的東西是別種語言：跟著切過去，不然會找不到 */
 function follow(langs) {
@@ -123,6 +127,7 @@ const TAB = { '': 'home', lib: 'lib', s: 'lib', words: 'words', w: 'words', list
 function render() {
   leave?.();
   player?.destroy();
+  voice.hush();
   leave = player = watch = null;
   acts = {};
   dlg.open && dlg.close();
@@ -144,7 +149,14 @@ const G = {
   next: () => player?.step(1),
   toggle: () => player?.toggle(),
   auto: () => ((SET.auto = player.auto = !player.auto), keepSet(), syncCtl(), toast(player.auto ? '播完會自動接下一句' : '播完一句就停')),
-  say: (b) => speak(b.dataset.text, b.dataset.lang, 1, (why) => why === 'novoice' ? toast(`這台裝置沒有${name(b.dataset.lang)}語音`) : why === 'none' && toast('這個瀏覽器不能朗讀')),
+  say(b) {
+    if (player?.playing) player.pause();
+    voice.say(b.dataset.text, b.dataset.lang, {
+      hint: b.dataset.hint,
+      wait: (on) => b.classList.toggle('busy', on),
+      done: (why) => (why === 'novoice' ? toast(`這台裝置沒有${name(b.dataset.lang)}語音`) : why === 'none' && toast('這個瀏覽器不能朗讀')),
+    });
+  },
   shutDlg: () => dlg.close(),
 };
 document.addEventListener('click', (e) => {
@@ -212,13 +224,13 @@ function syncCtl() {
   $$('.play').forEach((b) => ((b.innerHTML = player.playing ? I.pause : I.play), b.setAttribute('aria-label', player.playing ? '暫停' : '播放')));
 }
 const newPlayer = (on = {}, more = {}) => {
-  player = new Player({ screen: $('#screen'), times: SET.times, auto: SET.auto, rate: SET.rate, on: { state: syncCtl, tip: toast, ...on }, ...more });
+  player = new Player({ screen: $('#screen'), times: SET.times, auto: SET.auto, rate: SET.rate, on: { state: syncCtl, tip: toast, wait: (w) => $$('.play').forEach((b) => b.classList.toggle('busy', w)), ...on }, ...more });
   syncCtl();
   return player;
 };
 const itemOf = (w) => ({ x: w.x || w.w, lang: w.lang, vid: w.vid && w.t >= 0 ? w.vid : null, t: w.t, e: w.e, id: w.id });
 
-/** 句子，把要學的字塗上螢光黃 */
+/** 句子，把要學的字塗上底色 */
 const lit = (w, cls = 'm' + srs.stage(w), hide = false) =>
   T.pieces(w.x, w.lang, T.marksIn(w.x, w.lang, [{ sf: w.sf }, { sf: w.w }]).slice(0, 1), T.rubyIn(w.x, w.f))
     .map((p) => (p.mark ? `<span class="${cls}">${hide ? esc(p.text) : rubyHTML(p)}</span>` : rubyHTML(p))) // hide：還沒看答案，要學的字不標讀音
@@ -295,17 +307,16 @@ function home() {
   const team = (due.length ? due : [...ws].sort((a, b) => b.S - a.S)).slice(0, SET.pal ? 4 : 5);
   const list = newest();
   const day = dayWord();
-  app.innerHTML = `<section class="scene" id="scene"><canvas class="back" aria-hidden="true"></canvas>
-    <div class="wrap">
-      <div class="seg" role="radiogroup" aria-label="要學的語言">${[['', '全部'], ...Object.keys(T.LANGS).map((l) => [l, name(l)])].map(([l, t]) => `<button role="radio" data-do="lang" data-l="${l}" aria-checked="${l === SET.lang}">${t}</button>`).join('')}</div>
+  app.innerHTML = `<div class="wrap home">
+    <div class="seg langs" role="radiogroup" aria-label="要學的語言">${[['', '全部'], ...Object.keys(T.LANGS).map((l) => [l, name(l)])].map(([l, t]) => `<button role="radio" data-do="lang" data-l="${l}" aria-checked="${l === SET.lang}">${t}</button>`).join('')}</div>
+    <section class="hero"><div class="say-hi">
       <h1>${!ws.length ? '挑一個不認識的字，換一顆蛋' : due.length ? `今天有 ${due.length} 個單字要複習` : '今天都複習完了'}</h1>
       <p>${!ws.length ? '點下面的素材，再點句子裡的字。' : due.length ? [due.length - news && `${due.length - news} 個到了複習的日子`, news && `${news} 個是新單字`].filter(Boolean).join('，') : soon ? `下一次：${soon.day}，${soon.n} 個。` : '接下來 7 天都沒有。'}</p>
       ${ws.length ? `<div class="row">${due.length ? '<a class="btn pri" href="#/study">開始學習</a><a class="btn" href="#/exam/due/10/mix">直接考試</a>' : '<a class="btn pri" href="#/listen">連續聽一遍</a><a class="btn" href="#/review">再考一次</a>'}</div>` : ''}
     </div>
-    <div class="team">${SET.pal ? `<span class="hop"><img class="pal" src="${SET.pal}" alt="你的夥伴"></span>` : ''}${
+    <div class="scene" id="scene"><canvas class="back" aria-hidden="true"></canvas><div class="team">${SET.pal ? `<span class="hop"><img class="pal" src="${SET.pal}" alt="你的夥伴"></span>` : ''}${
       ws.length ? team.map((w) => `<a class="hop" href="#/w/${w.id}" aria-label="${esc(w.w)}">${mon(w)}</a>`).join('') : ['en', 'ja', 'ko'].map((l, i) => `<span class="hop">${monster(l, 'hello' + i, 0)}</span>`).join('')
-    }</div><canvas class="front" aria-hidden="true"></canvas></section>
-  <div class="wrap">
+    }</div><canvas class="front" aria-hidden="true"></canvas></div></section>
     <section class="add"><h2>加新素材</h2>
       <form data-submit="link"><input type="url" id="url" placeholder="貼上 YouTube 連結" aria-label="YouTube 連結" autocomplete="off" inputmode="url"><button class="btn pri">加入</button></form>
       <div class="kinds"><button class="btn" data-do="article">文章</button><button class="btn" data-do="pdf">書籍</button><button class="btn" data-do="img">圖片</button><button class="btn" data-do="card">自己寫</button></div>
@@ -313,7 +324,7 @@ function home() {
       ${ai.trial() ? '<p class="note">這是試玩版：文章、書籍、圖片都能用，查單字用你的 Claude 帳號。YouTube 要自己貼逐字稿，原聲要等正式版。</p>' : ai.ready(SET) ? '' : '<p class="note">示例現在就能用。要加自己的影片，請先<a href="#/set">填 Gemini 金鑰（API key）</a>，才能自動寫逐字稿、查單字。</p>'}
     </section>
     ${day ? `<section class="daily"><h2>每天一句</h2><div class="quote" id="day">${dayHTML(day)}</div></section>` : ''}
-    <section style="margin-top:30px"><div class="head" style="margin:0"><h2>最近看的</h2><a class="link" href="#/lib">書庫全部 ${list.length} 份</a></div><div class="list two">${
+    <section><div class="head" style="margin:0"><h2>最近看的</h2><a class="link" href="#/lib">書庫全部 ${list.length} 份</a></div><div class="list two">${
       list.filter((s) => !s.done).sort((a, b) => lastSeen(b) - lastSeen(a)).slice(0, 4).map((s) => `<a class="item" href="#/s/${s.id}">${thumb(s)}<span><b lang="${s.lang || 'ja'}">${esc(s.title)}</b><span class="sub">${[KIND[kindOf(s)], s.lang && name(s.lang), POS[s.id]?.t > 5 ? `看到 ${T.mmss(POS[s.id].t)}` : size(s)].filter(Boolean).join('・')}</span>${farTag(s)}</span></a>`).join('') || `<p class="sub">還沒有${SET.lang ? name(SET.lang) : ''}素材。</p>`
     }</div></section>
   </div>`;
@@ -322,7 +333,7 @@ function home() {
   const askDay = () => think([day]).then(() => drawDay('AI 這次沒想出來。'), (e) => drawDay(ai.explain(e)));
   if (day && ai.ready(SET) && !day.m) askDay();
   acts = {
-    lang: (b) => ((SET.lang = b.dataset.l), keepSet(), render(), $('.scene [aria-checked=true]')?.focus({ preventScroll: true })),
+    lang: (b) => ((SET.lang = b.dataset.l), keepSet(), render(), $('.langs [aria-checked=true]')?.focus({ preventScroll: true })),
     dayAgain: () => (drawDay(), askDay()),
     link(f) {
       const v = $('#url').value.trim();
@@ -665,8 +676,8 @@ async function runPart(src, pi) {
         else if (p.cues.length === had || last.t > p.b - 8) break;
         else from = last.t;
       }
-      delete p.cues;
       p.v = 2; // 新的寫法：時間是照抄來的
+      if (!T.bare(p.s, src.lang)) (p.v = 3), delete p.cues; // 句子已經分好了；沒分好的留著字幕，下一步斷句要用
       p.st = p.s.length ? 'plain' : 'ok';
       relink(src, [pi]);
     }
@@ -708,6 +719,35 @@ async function runWords(src, pi, g) {
   }
   await saveSrc(src);
   tell();
+}
+/** 逐字稿沒有標點、好幾句黏在一起：請 AI 斷句，時間照原本的字幕對回去 */
+const needCut = (src, p) => src.type === 'yt' && p.v === 2 && p.st !== 'raw' && T.bare(p.s, src.lang);
+async function runCut(src, pi) {
+  const id = `${src.id}/${pi}#cut`;
+  const p = src.parts[pi];
+  const tries = jobs.get(id)?.tries;
+  jobs.set(id, { run: true, since: Date.now() });
+  const tell = (all) => watch?.(src, pi, all);
+  tell();
+  try {
+    const cues = p.cues || p.s.map(({ t, x }) => ({ t, x }));
+    let text = '';
+    await ai.punctuate({ ...ai.keys(SET), lang: src.lang, text: cues.map((c) => c.x).join(src.lang === 'ja' ? '\n' : ' '), onText: (t) => (text += t) });
+    const s = T.recut(cues, text.split('\n'), src.lang);
+    if (s) {
+      p.s = s;
+      p.st = 'plain';
+    }
+    p.v = 3; // 對不上就留著原來的，不要一直重問
+    delete p.cues;
+    relink(src, [pi]);
+    jobs.delete(id);
+  } catch (e) {
+    if (['bad', 'empty', 'blocked', 'model'].includes(e.code)) p.v = 3;
+    fail(id, e, () => tell('all'), tries);
+  }
+  await saveSrc(src);
+  tell('all');
 }
 /** 以前加的日文：中文已經有了，只補假名 */
 async function runKana(src, pi, g) {
@@ -763,7 +803,7 @@ function reader(id) {
     const was = player.items[player.i];
     flat = src.parts.flatMap((p, a) => (p.s || []).map((s, b) => ({ pi: a, si: b, x: s.x, lang: src.lang, vid: yt && s.t >= 0 ? src.vid : null, t: T.warp(s.t, src.fix), e: T.warp(s.e, src.fix) })));
     player.setItems(flat);
-    player.i = was ? flat.findIndex((f) => f.pi === was.pi && f.si === was.si) : -1;
+    player.i = !was ? -1 : yt && was.t >= 0 ? flat.findLastIndex((f) => f.t <= was.t + 0.05) : flat.findIndex((f) => f.pi === was.pi && f.si === was.si); // 影片重新斷句後，用時間找回原來那句
   }
   function index(i) {
     const f = flat[i];
@@ -816,8 +856,8 @@ function reader(id) {
   function xHTML(s) {
     const cands = [
       ...saved.flatMap((w) => [w.sf, w.w].filter((v, i, a) => v && a.indexOf(v) === i).map((sf) => ({ sf, pri: 0, id: w.id, cls: 'm' + srs.stage(w) }))),
-      ...(s.q || []).map((q, n) => ({ sf: q.sf, pri: 1, k: 'q' + n, cls: 'hint' })),
-      ...(s.w || []).map((a, n) => ({ sf: a[0], pri: 1, k: 'w' + n, cls: okLevel(src.lang, a[3]) || !a[3] ? 'hint' : '' })),
+      ...(s.q || []).map((q, n) => ({ sf: q.sf, pri: 1, k: 'q' + n, cls: SET.hint ? 'hint' : '' })),
+      ...(s.w || []).map((a, n) => ({ sf: a[0], pri: 1, k: 'w' + n, cls: SET.hint && (okLevel(src.lang, a[3]) || !a[3]) ? 'hint' : '' })),
     ];
     return T.pieces(s.x, src.lang, T.marksIn(s.x, src.lang, cands), T.rubyIn(s.x, s.f))
       .map((p) => (p.word ? `<span class="tk ${p.mark?.cls || ''}" data-a="${p.a}" data-b="${p.b}"${p.mark?.id ? ` data-id="${p.mark.id}"` : ''}${p.mark?.k ? ` data-k="${p.mark.k}"` : ''}>${rubyHTML(p)}</span>` : rubyHTML(p)))
@@ -907,6 +947,7 @@ function reader(id) {
   // ── 現在做到哪裡 ──
   const label = (p, k) => (p.page ? `第 ${p.page} 頁` : `第 ${k + 1} ${src.type === 'img' ? '張' : '頁'}`);
   function picksHTML() {
+    if (!SET.hint) return ''; // 平常只標收藏的單字
     const dup = new Set();
     const list = [];
     for (const k of shown())
@@ -952,7 +993,10 @@ function reader(id) {
         if (yt && k < 0 && !src.fix && !src.okTime && src.parts.some((p) => !p.v)) t += `<div class="note"><p>這份是舊方法寫的，秒數可能不準。${ai.hears(SET) ? '重抓一次就會照影片本來的時間。' : '可以自己對一下。'}</p><div class="row">${ai.hears(SET) ? '<button class="btn small pri" data-do="redo">重抓逐字稿</button>' : ''}<button class="btn small" data-do="tune">自己對時</button><button class="btn small" data-do="okTime">時間是準的</button></div></div>`;
         else if (yt && k < 0 && !src.fix && !src.okTime && src.parts.some((p) => p.how && p.how !== 'read')) t += `<div class="note"><p>這部拿不到現成的逐字稿，是 AI 用聽的，秒數可能差一點。想要最準，請用電腦貼上 YouTube 的逐字稿。</p>${why(src.why)}<div class="row">${paste}<button class="btn small" data-do="tune">自己對時</button><button class="btn small" data-do="okTime">時間是準的</button></div></div>`;
         if (!ai.ready(SET) && shown().some((q) => src.parts[q].st === 'plain')) t += `<div class="note"><p>${ai.trial() ? '現在連不上 Claude，所以沒有中文。' : '填好金鑰，就會自動加上中文、挑出生字。'}</p>${ai.trial() ? '' : '<div class="row"><a class="btn small pri" href="#/set">去填金鑰</a></div>'}</div>`;
-        else if ([...jobs].some(([q, j]) => j.run && q.startsWith(src.id + '/') && q.includes('#')) && !t) t = '<p class="gnote">正在補上中文和生字…</p>';
+        else if ([...jobs].some(([q, j]) => j.run && q.startsWith(src.id + '/') && q.endsWith('#cut'))) t += '<p class="gnote">正在一句一句分開…</p>';
+        else if ([...jobs].some(([q, j]) => j.run && q.startsWith(src.id + '/') && q.includes('#')) && !t) t = '<p class="gnote">正在補上中文…</p>';
+        const cutErr = [...jobs].find(([q, j]) => j.err && q.startsWith(src.id + '/') && q.endsWith('#cut'));
+        if (cutErr) t += `<p class="gnote">句子還沒分開。${esc(cutErr[1].err)} <button class="link" data-do="recut">再試一次</button></p>`;
       } else if (!h && src.parts.every((p) => p.st === 'ok')) t = `<div class="note"><p>${yt ? '這部影片裡沒聽到有人說話。' : '這一頁沒有文字。'}</p>${yt ? `<div class="row">${paste}</div>` : ''}</div>`;
     }
     // 內容真的變了才重畫，打開的「為什麼不行」才不會自己關起來
@@ -979,12 +1023,14 @@ function reader(id) {
     const k = yt ? src.parts.findIndex((p) => p.st === 'raw') : part()?.st === 'img' ? pi : -1;
     if (k >= 0 && can(src.parts[k]) && idle(src.id + '/' + k)) runPart(src, k);
     if (!ai.ready(SET) || [...jobs].some(([q, j]) => j.run && q.startsWith(src.id + '/') && q.includes('#'))) return;
+    const c = src.parts.findIndex((p, n) => needCut(src, p) && idle(`${src.id}/${n}#cut`));
+    if (c >= 0) return void runCut(src, c);
     const kana = SET.kana && src.lang === 'ja';
     const f = player.playing && flat[player.i];
     const near = [...seen].map((q) => q.split('#').map(Number)).sort((x, y) => x[0] - y[0] || x[1] - y[1]);
     for (const [p, g] of [...(f ? [[f.pi, Math.floor(f.si / GROUP)]] : []), ...near]) {
       const q = src.parts[p];
-      if (!q || (q.st === 'raw' && (g + 1) * GROUP + 8 > q.s.length)) continue; // 這組還沒寫滿，等一下
+      if (!q || needCut(src, q) || (q.st === 'raw' && ((g + 1) * GROUP + 8 > q.s.length || T.bare(q.s, src.lang)))) continue; // 還沒斷好句、或這組還沒寫滿，等一下
       if (idle(`${src.id}/${p}#${g}`) && q.s.slice(g * GROUP, (g + 1) * GROUP).some((s) => s.zh === undefined)) return void runWords(src, p, g);
       if (kana && idle(`${src.id}/${p}#${g}k`) && q.s.slice(g * GROUP, (g + 1) * GROUP).some(noKana)) return void runKana(src, p, g);
     }
@@ -994,14 +1040,15 @@ function reader(id) {
   let soon = 0;
   watch = (s, k, g) => {
     if (!alive || s !== src) return;
-    dirty.add(g === undefined ? 'part' : `${k}#${g}`);
+    dirty.add(g === undefined ? 'part' : g === 'all' ? 'all' : `${k}#${g}`);
     soon ||= requestAnimationFrame(() => {
       soon = 0;
       if (!alive) return;
       load();
       $('#title').lang = src.lang || 'ja';
-      if (dirty.has('part')) grow();
-      for (const d of dirty) if (d !== 'part') paintGrp(...d.split('#').map(Number));
+      if (dirty.has('all')) paintLines();
+      else if (dirty.has('part')) grow();
+      for (const d of dirty) if (d.includes('#')) paintGrp(...d.split('#').map(Number));
       dirty.clear();
       status();
       want();
@@ -1142,6 +1189,12 @@ function reader(id) {
     kana: (b) => ((SET.kana = !SET.kana), keepSet(), applySize(), b.setAttribute('aria-pressed', SET.kana), want()),
     done: () => (markDone(src), status()),
     redo: rewrite,
+    recut() {
+      [...jobs.keys()].filter((k) => k.startsWith(src.id + '/') && k.endsWith('#cut')).forEach((k) => jobs.delete(k));
+      src.parts.forEach((p) => p.v === 3 && T.bare(p.s, src.lang) && (p.v = 2));
+      status();
+      want();
+    },
     okTime: () => ((src.okTime = true), saveSrc(src), status()),
     tune() {
       dlg.open && dlg.close();
@@ -1202,6 +1255,7 @@ function reader(id) {
       dialog(
         `<form data-submit="name"><h2>這份素材</h2>
         <div><p class="lab-s">字的大小</p><div class="seg" role="radiogroup" aria-label="字的大小">${[['s', '小'], ['m', '中'], ['l', '大']].map(([k, t]) => `<button type="button" role="radio" data-do="size" data-k="${k}" aria-checked="${k === SET.size}">${t}</button>`).join('')}</div></div>
+        <div><p class="lab-s">生字</p><div class="seg" role="radiogroup" aria-label="標哪些字">${[[0, '只標我收藏的'], [1, '也標出難的字']].map(([k, t]) => `<button type="button" role="radio" data-do="hint" data-k="${k}" aria-checked="${!!k === !!SET.hint}">${t}</button>`).join('')}</div></div>
         <label>名稱<input type="text" id="m-name" value="${esc(src.title)}"></label>${yt ? '' : `<label>放在書庫的哪一類<select id="m-kind">${['text', 'pdf', 'img'].map((k) => `<option value="${k}" ${k === kindOf(src) ? 'selected' : ''}>${KIND[k]}</option>`).join('')}</select></label>`}
         <div class="row"><button class="btn small pri">存檔</button><button type="button" class="btn small" data-do="folder">${src.folder ? `資料夾：${esc(src.folder)}` : '放進資料夾'}</button>${!yt && ai.ready(SET) && !part()?.img ? '<button type="button" class="btn small" data-do="redo">重做這一頁</button>' : ''}<button type="button" class="btn small bad" data-do="del">刪除素材</button></div>
         ${yt ? `<div><h2 style="margin-top:8px">秒數不對？</h2><div class="row">${ai.hears(SET) ? '<button type="button" class="btn small" data-do="redo">重抓逐字稿</button>' : ''}${flat.length ? '<button type="button" class="btn small" data-do="tune">自己對時</button>' : ''}<button type="button" class="btn small" data-do="paste">貼上逐字稿</button></div></div>` : ''}
@@ -1213,6 +1267,13 @@ function reader(id) {
             keepSet();
             applySize();
             $$('[data-do=size]').forEach((k) => k.setAttribute('aria-checked', k === b));
+          },
+          hint(b) {
+            SET.hint = b.dataset.k === '1';
+            keepSet();
+            $$('[data-do=hint]').forEach((k) => k.setAttribute('aria-checked', k === b));
+            paintLines();
+            status();
           },
           name() {
             src.title = $('#m-name').value.trim() || src.title;
@@ -1265,7 +1326,7 @@ function reader(id) {
           src.lang = T.detectLang(caps.map((c) => c.x).join(' '));
           const by = [];
           for (const s of T.cuesToSentences(caps, src.lang)) (by[Math.floor(s.t / CHUNK)] ??= []).push(s);
-          src.parts = by.filter(Boolean).map((s) => ({ a: Math.floor(s[0].t), b: Math.ceil(s[s.length - 1].e), st: 'plain', v: 2, s }));
+          src.parts = by.filter(Boolean).map((s) => ({ a: Math.floor(s[0].t), b: Math.ceil(s[s.length - 1].e), st: 'plain', v: T.bare(s, src.lang) ? 2 : 3, s }));
           delete src.fix;
           relink(src);
           follow(src.lang);
@@ -1779,8 +1840,12 @@ function setPage() {
       <form class="full add" data-submit="key"><input type="password" id="key" autocomplete="off" placeholder="貼上 API key" aria-label="Gemini 金鑰" value="${esc(SET.key)}"><div class="row"><button class="btn pri" id="key-ok">存起來並檢查</button>${SET.key ? '<button type="button" class="btn bad" data-do="noKey">清除</button>' : ''}</div></form>
       <p id="key-say" role="status">${SET.key && SET.models ? `<span class="good">可以用了。</span><span class="sub">逐字稿：${esc((SET.models.read || SET.models.big)[0])}；查單字：${esc(SET.models.small[0])}</span>` : ''}</p>
       <p class="note">金鑰只存在這台裝置，只會傳給 Google。用免費額度時，Google 可能會看內容、拿去改進產品，所以<b>還沒公開的論文稿不要放進來</b>。</p></section>`}
-    <section><h2>挑哪些生字</h2><p>逐字稿裡，這個級別以上的字會畫虛線。級別由 AI 估計。</p><div class="three">${Object.entries(T.LANGS).map(([k, l]) => `<label>${l.name}<select data-change="min" data-lang="${k}" id="min-${k}">${l.levels.map((v) => `<option ${v === SET.min[k] ? 'selected' : ''}>${v}</option>`).join('')}</select></label>`).join('')}</div></section>
-    <section><h2>夥伴圖片</h2><p>選一張自己的圖片，會變成像素風站在首頁。只存在這台裝置。</p><div class="row">${SET.pal ? `<img src="${SET.pal}" alt="目前的夥伴" style="width:96px;height:96px;object-fit:contain;image-rendering:pixelated">` : ''}<button class="btn" data-do="pal">選圖片</button>${SET.pal ? '<button class="btn bad" data-do="noPal">拿掉</button>' : ''}</div><input type="file" id="fpal" accept="image/*" data-change="palFile" hidden></section>
+    ${ai.trial() ? '' : `<section><h2>語音</h2><p>用 Google 的真人感語音唸單字和句子。每段唸過一次就存起來，之後不用再等。</p>
+      <div class="seg" role="radiogroup" aria-label="用哪一種語音">${[[1, '真人感語音'], [0, '裝置的聲音']].map(([k, t]) => `<button role="radio" data-do="real" data-k="${k}" aria-checked="${!!k === SET.real}">${t}</button>`).join('')}</div>
+      ${SET.real ? `<div class="row"><select data-change="voice" id="voice" aria-label="誰的聲音">${voice.VOICES.map(([k, t]) => `<option value="${k}" ${k === SET.voice ? 'selected' : ''}>${t}</option>`).join('')}</select>${[['ja', '今日はいい天気ですね。散歩に行きましょう。'], ['en', 'It is a lovely day. Shall we go for a walk?'], ['ko', '오늘 날씨가 참 좋네요. 산책하러 갈까요?']].map(([l, x]) => `<button class="btn small" data-do="say" data-lang="${l}" data-text="${x}">試聽${name(l)}</button>`).join('')}</div>
+      <p class="sub">${SET.key ? '免費金鑰每天能產生的新語音不多，用完會先改用裝置的聲音，隔天恢復。' : '要先填好上面的金鑰。'}</p>` : ''}</section>`}
+    <section><h2>挑哪些生字</h2><p>平常只標你收藏的單字。想連難的字一起標，在這裡打開；級別由 AI 估計。</p><div class="seg" role="radiogroup" aria-label="標哪些字">${[[0, '只標我收藏的'], [1, '也標出難的字']].map(([k, t]) => `<button role="radio" data-do="hint" data-k="${k}" aria-checked="${!!k === !!SET.hint}">${t}</button>`).join('')}</div><div class="three">${Object.entries(T.LANGS).map(([k, l]) => `<label>${l.name}<select data-change="min" data-lang="${k}" id="min-${k}">${l.levels.map((v) => `<option ${v === SET.min[k] ? 'selected' : ''}>${v}</option>`).join('')}</select></label>`).join('')}</div></section>
+    <section><h2>夥伴圖片</h2><p>選一張自己的圖片，會變成小像素人，和怪獸一起站在首頁。只存在這台裝置。</p><div class="row">${SET.pal ? `<img src="${SET.pal}" alt="目前的夥伴" style="width:96px;height:96px;object-fit:contain;image-rendering:pixelated">` : ''}<button class="btn" data-do="pal">選圖片</button>${SET.pal ? '<button class="btn bad" data-do="noPal">拿掉</button>' : ''}</div><input type="file" id="fpal" accept="image/*" data-change="palFile" hidden></section>
     ${ai.trial() ? '' : `<section><h2>每天提醒</h2><p>會打開 Google 日曆，已經填好每天晚上 9 點，按儲存就行。</p><a class="btn" href="${cal()}" target="_blank" rel="noopener">加到日曆</a></section>
     <section><h2>備份、搬到另一台</h2><p>手機和電腦的單字是分開存的。在一台匯出，到另一台匯入，兩邊會合在一起。</p>${alone ? '' : '<p class="sub">iPhone 請用 Safari 打開，按「分享」→「加入主畫面」，再從主畫面打開。不然太久沒用，系統可能會清掉資料。</p>'}<div class="row"><button class="btn" data-do="out">匯出</button><button class="btn" data-do="in">匯入</button></div><input type="file" id="fin" accept="application/json,.json" data-change="inFile" hidden></section>`}
   </div>`;
@@ -1804,6 +1869,9 @@ function setPage() {
         if ($('#key-ok')) $('#key-ok').disabled = false;
       }
     },
+    real: (b) => ((SET.real = b.dataset.k === '1'), keepSet(), render()),
+    voice: (e) => ((SET.voice = e.value), keepSet()),
+    hint: (b) => ((SET.hint = b.dataset.k === '1'), keepSet(), $$('[data-do=hint]').forEach((k) => k.setAttribute('aria-checked', k === b))),
     noKey: () => ((SET.key = ''), (SET.models = null), keepSet(), render()),
     min: (e) => ((SET.min = { ...SET.min, [e.dataset.lang]: e.value }), keepSet(), toast('存好了，之後加的素材會照這個挑')),
     pal: () => $('#fpal').click(),
@@ -1869,7 +1937,7 @@ function setPage() {
     old?.parts?.[0]?.s.forEach((l, k) => s.parts[0].s[k]?.x === l.x && (l.f ??= s.parts[0].s[k].f));
   }
   if (SET.ask !== 2) (SET.how = ''), (SET.ask = 2), keepSet(); // 問法改了，以前記住的方法重新試一次
-  if (SET.key && !(SET.models?.read && SET.models.at > Date.now() - 7 * srs.DAY))
+  if (SET.key && !(SET.models?.voice && SET.models.at > Date.now() - 7 * srs.DAY))
     fresh = ai.check(SET.key).then((m) => ((SET.models = m), /^read/.test(SET.how) || (SET.how = ''), keepSet()), () => {}); // 模型常換，每週重查一次
   addEventListener('hashchange', render);
   render();

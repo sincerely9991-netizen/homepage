@@ -1,7 +1,8 @@
 // 播放器：有视频就放 YouTube 原声，没有视频就用设备自带的朗读。
 // 一次放「一句」，可以放一次、三次、一直循环，放完可以自动接下一句，可以调倍速。
 
-import { LANGS } from './text.js?v=261223045207';
+import { LANGS } from './text.js?v=261224134451';
+import { say, hush, setSpeed } from './voice.js?v=261224134451';
 
 const LEAD = 0.25; // 每句提前一点点开始、晚一点点结束，免得切掉字头字尾
 const TAIL = 0.3;
@@ -29,26 +30,6 @@ const YT_ERR = {
   150: '作者不允許在別的網頁播放這部影片。',
   153: '要從網址打開才能播影片，直接點兩下檔案打開不行。',
 };
-
-// ── 朗读 ──
-let keep; // 留着引用，不然有的浏览器会中途丢掉
-export const canSpeak = () => 'speechSynthesis' in window && 'SpeechSynthesisUtterance' in window;
-export function speak(text, lang, rate = 1, done = () => {}) {
-  if (!canSpeak()) return done('none');
-  const tag = LANGS[lang]?.tag || lang;
-  const voices = speechSynthesis.getVoices();
-  const mine = voices.filter((v) => v.lang.replace('_', '-').toLowerCase().startsWith(lang));
-  if (voices.length && !mine.length) return done('novoice');
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = tag;
-  u.rate = rate;
-  u.voice = mine.find((v) => /natural|premium|enhanced|google/i.test(v.name)) || mine.find((v) => v.default) || mine[0] || null;
-  u.onend = () => done();
-  u.onerror = (e) => done(/cancel|interrupt/.test(e.error) ? 'cancelled' : 'error');
-  keep = u;
-  speechSynthesis.cancel();
-  speechSynthesis.speak(u);
-}
 
 export class Player {
   /** screen：放视频的格子；on：{ index, state, tip } 三个通知 */
@@ -141,21 +122,22 @@ export class Player {
     return this.#begin(true);
   }
 
-  async #begin(seek) {
+  /** chained：自動接下去的，不是人按的 */
+  async #begin(seek, chained = false) {
     const run = ++this.run;
     const it = this.items[this.i];
     clearInterval(this.timer);
     if (!it.vid || this.fail) {
       if (this.started) this.yt?.pauseVideo?.();
-      return speak(it.x, it.lang, this.rate, (why) => {
+      return say(it.x, it.lang, { rate: this.rate, only: chained, wait: (on) => run === this.run && this.on.wait?.(on), done: (why) => {
         if (run !== this.run) return;
         if (!why) return this.#ended(run);
         this.#stop();
         if (why === 'novoice') this.on.tip?.(`這台裝置沒有${LANGS[it.lang]?.name || ''}語音，可以在系統設定裡加裝。`);
         if (why === 'none') this.on.tip?.('這個瀏覽器不能朗讀。');
-      });
+      } });
     }
-    if (canSpeak()) speechSynthesis.cancel();
+    hush();
     let p;
     try {
       p = await this.video(it.vid);
@@ -202,7 +184,7 @@ export class Player {
       this.count = 0;
       this.i++;
       this.on.index?.(this.i, false);
-      return this.#begin(!near || this.times !== 1); // 两句挨着就接着放，不跳
+      return this.#begin(!near || this.times !== 1, true); // 两句挨着就接着放，不跳
     }
     this.#stop();
   }
@@ -220,7 +202,7 @@ export class Player {
 
   pause() {
     this.#stop();
-    if (canSpeak()) speechSynthesis.cancel();
+    hush();
   }
   toggle() {
     if (this.playing) return this.pause();
@@ -245,7 +227,7 @@ export class Player {
   setRate(r) {
     this.rate = r;
     this.yt?.setPlaybackRate?.(r);
-    if (this.playing && !this.items[this.i]?.vid) this.#begin(true); // 朗读中途不能变速，从头再念这句
+    if (this.playing && !this.items[this.i]?.vid && !setSpeed(r)) this.#begin(true); // 裝置的聲音中途不能變速，從頭再唸這句
   }
   destroy() {
     this.dead = true;

@@ -15,6 +15,9 @@
 - 首頁最上面選要學的語言，全站就只看那一種；選「全部」就都看得到。
 - 首頁的「每天一句」每天換一個字，可以聽、翻譯、照樣造句。
 - 讀影片時，上面的「中文」「假名」可以開關；下次打開會從上次停的地方繼續。
+- 逐字稿一句一段。字幕本來沒有標點的，AI 會先斷句，時間照原本的字幕對。
+- 平常只標你收藏的單字；想連難的字一起標，在「設定」或「…」裡打開。
+- 喇叭用 Google 的真人感語音，唸過的會存起來。免費次數用完時，改用裝置裡最自然的聲音。
 - 秒數不對：按「…」→「重抓逐字稿」，或「自己對時」（聽到哪一句，就按那一句的時間）。
 - 書庫裡可以標記看完、自己開資料夾。
 
@@ -30,11 +33,10 @@ iPhone 請用 Safari 打開，按「分享」→「加入主畫面」，再從�
 沒有建置步驟。改完之後執行 `python3 tools/publish.py`，它會幫檔案網址加上新的版本號，再上傳。
 
 - `app.js`：所有畫面和按鈕
-- `lib/`：記憶曲線 `srs.js`、文字處理 `text.js`、AI `ai.js`、播放器 `player.js`、出題 `quiz.js`、小怪獸 `monster.js`、首頁風景 `scene.js`
+- `lib/`：記憶曲線 `srs.js`、文字處理 `text.js`、AI `ai.js`、播放器 `player.js`、語音 `voice.js`、出題 `quiz.js`、小怪獸 `monster.js`、首頁風景 `scene.js`
 - `test/`：`node --test test/unit.mjs`；先執行 `python3 -m http.server 8123`，再 `node test/e2e.cjs`
 
 ## 用到的別人的東西
 
-- 像素字體 Fusion Pixel（SIL OFL 1.1），授權在 `vendor/font/LICENSE`
 - PDF.js（Apache 2.0），授權在 `vendor/pdfjs/LICENSE`
 - 小怪獸和首頁風景是原創的，由 `lib/monster.js`、`lib/scene.js` 畫出來
